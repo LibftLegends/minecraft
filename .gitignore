@@ -8,6 +8,7 @@ objs_debug/
 objs_tests/
 /objs*_cfg*/
 build_logs/
+/test_failures.log
 /build/
 /tmp/
 /ft_vox_analytics
