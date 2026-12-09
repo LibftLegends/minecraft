@@ -18,11 +18,11 @@ class WorldGenerationResultCommitter
 
   private:
 	static int32_t commit(WorldChunkStreamer &streamer, World &world,
-		WorldGenerationPipeline::Result &result) noexcept;
+		std::unique_ptr<WorldGenerationPipeline::Result> &owned_result) noexcept;
 	static int32_t commit_remesh_result(World &world,
 		WorldGenerationPipeline::Result &result) noexcept;
 	static int32_t commit_stream_result(WorldChunkStreamer &streamer,
-		World &world, WorldGenerationPipeline::Result &result) noexcept;
+		World &world, std::unique_ptr<WorldGenerationPipeline::Result> &owned_result) noexcept;
 	static int32_t create_chunk_from_stream_result(WorldChunkStreamer &streamer,
 		World &world, WorldGenerationPipeline::Result &result,
 		WorldChunkStreamer::StreamCandidate &candidate) noexcept;

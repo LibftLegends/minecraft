@@ -265,10 +265,9 @@ int32_t World::update_around(double camera_x, double camera_z,
 	bool	center_changed;
 	int32_t	stream_radius;
 	int32_t analytics_error;
-	std::vector<int32_t> evicted_chunk_x;
-	std::vector<int32_t> evicted_chunk_z;
-	std::vector<std::unique_ptr<WorldChunk>> retired_chunks;
+	RuntimeAnalyticsTimer lock_timer(RuntimeAnalyticsScope::WORLD_STREAM_LOCK_WAIT);
 	std::unique_lock<std::shared_mutex> write_lock(this->world_data_mutex_);
+	lock_timer.finish();
 	/* Keep the live participant loaded until its durable edit is applied. */
 	if (this->terrain_chunk_store_.has_reserved_edit())
 		return (this->chunk_streamer.update_pending_remeshes());
@@ -300,45 +299,32 @@ int32_t World::update_around(double camera_x, double camera_z,
 			std::fprintf(stderr,
 				"Analytics: stream recenter scope start failed (%d)\n",
 				analytics_error);
+		std::array<std::pair<int32_t, int32_t>, WorldCoordinates::CHUNK_COUNT> evicted;
+		std::array<std::unique_ptr<WorldChunk>, WorldCoordinates::CHUNK_COUNT> retired_chunks;
+		std::size_t evicted_count = 0U;
+		std::size_t retired_count = 0U;
 		for (int32_t index = 0; index < this->chunk_count; ++index)
 		{
-			if (this->chunks[index].initialized
-				&& WorldCoordinates::chunk_distance_squared(
-					this->chunks[index].chunk_x, this->chunks[index].chunk_z,
-					this->center_chunk_x, this->center_chunk_z)
-					> WorldCoordinates::CACHE_CHUNK_RADIUS
-						* WorldCoordinates::CACHE_CHUNK_RADIUS)
-			{
-				evicted_chunk_x.push_back(this->chunks[index].chunk_x);
-				evicted_chunk_z.push_back(this->chunks[index].chunk_z);
-			}
-		}
-		retired_chunks.reserve(evicted_chunk_x.size());
-		for (int32_t index = 0; index < this->chunk_count; ++index)
-		{
-			if (this->chunks[index].initialized == false
-				|| WorldCoordinates::chunk_distance_squared(
-					this->chunks[index].chunk_x, this->chunks[index].chunk_z,
-					this->center_chunk_x, this->center_chunk_z)
+			WorldChunk &chunk = this->chunks[index];
+			if (!chunk.initialized || WorldCoordinates::chunk_distance_squared(
+				chunk.chunk_x, chunk.chunk_z, this->center_chunk_x, this->center_chunk_z)
 					<= WorldCoordinates::CACHE_CHUNK_RADIUS
 						* WorldCoordinates::CACHE_CHUNK_RADIUS)
 				continue ;
+			evicted[evicted_count++] = {chunk.chunk_x, chunk.chunk_z};
 			std::unique_ptr<WorldChunk> retired(new (std::nothrow) WorldChunk());
-			if (retired == nullptr
-				|| retired->move(this->chunks[index]) != FT_ERR_SUCCESS)
-			{
-				this->chunks[index].destroy();
-			}
+			if (retired == nullptr || retired->move(chunk) != FT_ERR_SUCCESS)
+				chunk.destroy();
 			else
-				retired_chunks.push_back(std::move(retired));
+				retired_chunks[retired_count++] = std::move(retired);
 			if (this->loaded_chunk_count > 0)
 				this->loaded_chunk_count -= 1;
 		}
-		for (std::unique_ptr<WorldChunk> &retired : retired_chunks)
-			(void)this->chunk_streamer.pipeline().retire_chunk(std::move(retired));
-		for (std::size_t index = 0U; index < evicted_chunk_x.size(); ++index)
-			this->chunk_streamer.mark_neighbor_remeshes(evicted_chunk_x[index],
-				evicted_chunk_z[index], false, true);
+		for (std::size_t index = 0U; index < retired_count; ++index)
+			(void)this->chunk_streamer.pipeline().retire_chunk(std::move(retired_chunks[index]));
+		for (std::size_t index = 0U; index < evicted_count; ++index)
+			this->chunk_streamer.mark_neighbor_remeshes(evicted[index].first,
+				evicted[index].second, false, true);
 		this->rebuild_chunk_index();
 #if defined(LIBFT_ENABLE_ANALYTICS)
 		loaded_after_recenter = this->loaded_chunk_count;
@@ -1324,9 +1310,14 @@ int32_t World::redo_last_edit()
 int32_t World::raycast_solid(double origin_x, double origin_y, double origin_z,
 	double direction_x, double direction_y, double direction_z,
 	double max_distance, int32_t *block_x, int32_t *block_y,
-	int32_t *block_z) const
+	int32_t *block_z, bool wait_for_world) const
 {
-	std::shared_lock<std::shared_mutex> read_lock(this->world_data_mutex_);
+	std::shared_lock<std::shared_mutex> read_lock(this->world_data_mutex_,
+		std::defer_lock);
+	if (wait_for_world)
+		read_lock.lock();
+	else if (!read_lock.try_lock())
+		return (FT_ERR_THREAD_BUSY);
 	return (WorldRaycaster::raycast_solid(*this, origin_x, origin_y, origin_z,
 			direction_x, direction_y, direction_z, max_distance, block_x,
 			block_y, block_z));

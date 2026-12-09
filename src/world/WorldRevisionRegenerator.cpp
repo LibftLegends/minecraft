@@ -1209,6 +1209,7 @@ int32_t WorldRevisionRegenerator::commit_voxel_config(WorldRevisionManager &mana
 		(void)world.voxel_context.destroy();
 		error_code = voxel_generation_context_initialize(world.voxel_context,
 				world.voxel_config);
+		world.chunk_streamer.stream_generation_config_.reset();
 	}
 	return (error_code);
 }

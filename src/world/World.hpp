@@ -257,7 +257,7 @@ class World
 	int32_t raycast_solid(double origin_x, double origin_y, double origin_z,
 		double direction_x, double direction_y, double direction_z,
 		double max_distance, int32_t *block_x, int32_t *block_y,
-		int32_t *block_z) const;
+		int32_t *block_z, bool wait_for_world = true) const;
 	int32_t raycast_edit_target(double origin_x, double origin_y,
 		double origin_z, double direction_x, double direction_y,
 		double direction_z, double max_distance, int32_t *hit_block_x,

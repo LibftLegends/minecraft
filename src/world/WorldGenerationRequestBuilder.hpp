@@ -19,7 +19,10 @@ class WorldGenerationRequestBuilder
 		WorldGenerationPipeline::WorldGenerationOperation operation,
 		const WorldGenerationPipeline::WorldChunkSnapshot *source_snapshot,
 		const std::vector<WorldGenerationPipeline::GenerationFeaturePlan>
-			*feature_plans = nullptr) noexcept;
+			*feature_plans = nullptr,
+		const std::shared_ptr<const voxel_generation_config> &stream_config = {}) noexcept;
+	static int32_t initialize_config(WorldGenerationPipeline::Request &request,
+		const voxel_generation_config &config) noexcept;
 	static int32_t build_remesh(std::unique_ptr<WorldGenerationPipeline::Request> &request,
 		uint64_t request_id, uint64_t cancellation_epoch, uint64_t world_epoch,
 		uint64_t relevance_epoch, uint32_t generation_revision, int32_t chunk_x,

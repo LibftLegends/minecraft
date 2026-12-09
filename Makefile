@@ -75,7 +75,7 @@ LIBFT_PARENT_SELECTED_ARCHIVES := $(LIBFT_GLOBAL_RELEASE_ARCHIVES) \
 define LIBFT_PARENT_ARCHIVE_RULE
 $(1): $(2) $(LIBFT_GLOBAL_ARCHIVE_CONFIG_INPUTS) Libft/mk/global_graph.mk
 	@if [ "$$(BUILD_PLAN_MODE)" = "1" ]; then printf '%s\n' "__BUILD_PLAN__|archive|libft|Full_Libft|$(1)"; else printf '\033[1;35m[LIBFT] Archiving %s\033[0m\n' "$(1)"; fi
-	@$(MKDIR) $(dir $$@)
+	@$(MKDIR) "$$(@D)"
 	@$(RM) $$@.tmp
 	@if [ "$(UNAME_S)" = "Darwin" ]; then \
 		libtool -static -o "$$@.tmp" $(2); \
@@ -105,9 +105,9 @@ all: normal
 normal:
 	@sh Libft/mk/run_build_with_progress.sh "$(MAKE)" internal-all
 	@test -f "$(TARGET)" && printf '\033[1;35m[MINECRAFT] Normal voxel ready: %s\033[0m\n' "$(TARGET)"
-	@if [ "$(FT_VOX_ANALYTICS)" != "1" ]; then \
-		$(MAKE) --no-print-directory analytics; \
-	fi
+ifneq ($(FT_VOX_ANALYTICS),1)
+	@$(MAKE) --no-print-directory analytics
+endif
 
 ifeq ($(OS),Windows_NT)
 # Keep the documented executable name usable as a make target on Windows.
@@ -209,20 +209,13 @@ $(TARGET): $(OBJS) $(LIBFT_LINK_LIB) $(FT_VOX_BUILD_CONFIG_INPUTS) | $(OBJ_DIR)/
 	$(if $(or $(filter 1,$(BUILD_PLAN_MODE)),$(findstring n,$(firstword $(MAKEFLAGS)))),,$(file >$(OBJ_DIR)/$(notdir $@).rsp,$(OBJS) $(LIBFT_LINK_FLAGS)))
 	@$(CC) $(CFLAGS) -o $@ @$(OBJ_DIR)/$(notdir $@).rsp $(LDFLAGS)
 	@printf '\033[1;35m[MINECRAFT] Link ready: %s\033[0m\n' "$@"
-	@if [ "$(FT_VOX_ANALYTICS)" != "1" ]; then \
-		$(MAKE) --no-print-directory FT_VOX_ANALYTICS=1 \
-			LIBFT_ARCHIVE_SUFFIX=_analytics \
-			LIBFT_BUILD_OUTPUT_SUFFIX=_analytics \
-			TARGET=$(NAME_ANALYTICS) internal-all; \
-		analytics_status=$$?; \
-		if [ $$analytics_status -ne 0 ]; then exit $$analytics_status; fi; \
-		if [ ! -f "$(NAME_ANALYTICS)" ]; then \
-			printf '%s\n' '[MINECRAFT][Analytics] output missing' >&2; \
-			exit 1; \
-		fi; \
-		printf '\033[1;35m[MINECRAFT][Analytics] Ready: %s\033[0m\n' \
-			"$(NAME_ANALYTICS)"; \
-	fi
+# GNU Make executes recursive recipe lines even during a dry run. Keep the
+# planning pass on this graph and let the analytics target verify its own output.
+ifneq ($(BUILD_PLAN_MODE),1)
+ifneq ($(FT_VOX_ANALYTICS),1)
+	@$(MAKE) --no-print-directory BUILD_PROGRESS_ACTIVE=0 analytics
+endif
+endif
 
 $(TEST_NAME): $(TEST_OBJS) $(OBJS_NO_MAIN) $(TARGET) $(LIBFT_FULL_LIB) \
         $(FT_VOX_BUILD_CONFIG_INPUTS) | $(OBJ_DIR_TEST)/

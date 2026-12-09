@@ -74,6 +74,8 @@ class GpuOverlayRenderer
 		int stride, std::vector<uint8_t> &dst, bool opaque_non_black);
 	static void upload_texture(GLuint &tex, int &tex_w, int &tex_h,
 		const uint8_t *rgba, int w, int h);
+	void update_overlay_pixels(const uint32_t *pixels, int width, int x, int y,
+		int region_width, int region_height);
 	void draw_fullscreen_quad();
 	void bind_tex_shader(GLuint tex, float ndc_x, float ndc_y);
 };

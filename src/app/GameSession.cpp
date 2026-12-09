@@ -4502,6 +4502,7 @@ int32_t GameSession::initialize_regeneration_world_rules() noexcept
 int32_t GameSession::save_session_snapshot(bool enforce_join_admission,
 	bool defer_write, std::unique_ptr<WorldTerrainChunkStore::PreparedEdit> terrain) noexcept
 {
+	const RuntimeAnalyticsTimer save_timer(RuntimeAnalyticsScope::SESSION_SAVE);
 	std::lock_guard<std::recursive_mutex> session_lock(
 		this->item_instance_transaction_mutex_);
 	const int32_t pending_result = this->advance_save_checkpoint(true);
@@ -11807,6 +11808,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	int			gen;
 	int32_t analytics_error;
 	bool prepare_started = false;
+	RuntimeAnalyticsTimer simulation_timer(RuntimeAnalyticsScope::WORLD_SIMULATION);
 
 	world_.advance_tick();
 	if (this->active_ && this->world_loom_start_committed_
@@ -11830,9 +11832,13 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 			world_.current_tick > UINT64_MAX - 20U
 				? UINT64_MAX : world_.current_tick + 20U;
 	}
-	if (this->advance_nearby_crop_growth() != FT_ERR_SUCCESS)
-		return (Action::FAILED);
 	{
+		const RuntimeAnalyticsTimer crop_timer(RuntimeAnalyticsScope::SIMULATION_CROPS);
+		if (this->advance_nearby_crop_growth() != FT_ERR_SUCCESS)
+			return (Action::FAILED);
+	}
+	{
+		const RuntimeAnalyticsTimer animal_timer(RuntimeAnalyticsScope::SIMULATION_ANIMALS);
 		bool animal_state_changed = false;
 		std::vector<WorldAnimalProductionEvent> animal_production;
 		std::vector<WorldHostileAttackEvent> hostile_attacks;
@@ -11846,6 +11852,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 			return (Action::FAILED);
 		}
 		{
+			const RuntimeAnalyticsTimer projectile_timer(RuntimeAnalyticsScope::SIMULATION_PROJECTILES);
 			bool projectile_state_changed = false;
 			const GameSessionSnapshotWriter snapshot_writer = {
 				&GameSession::save_snapshot_callback, this};
@@ -12049,6 +12056,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 			return (Action::FAILED);
 	}
 	{
+		const RuntimeAnalyticsTimer spawner_timer(RuntimeAnalyticsScope::SIMULATION_SPAWNERS);
 		std::vector<WorldSpawnerDeath> pending_deaths;
 		bool spawner_state_changed = false;
 		const int32_t spawner_error = this->world_spawners_.tick(
@@ -12089,6 +12097,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		processing_tick_accumulator_ = std::min(60.0,
 			processing_tick_accumulator_ + delta_seconds * 20.0);
 	{
+		const RuntimeAnalyticsTimer furnace_timer(RuntimeAnalyticsScope::SIMULATION_FURNACES);
 		const uint32_t elapsed_ticks = static_cast<uint32_t>(
 			processing_tick_accumulator_);
 		uint32_t completed_jobs = 0U;
@@ -12186,6 +12195,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		}
 		processing_tick_accumulator_ -= elapsed_ticks;
 	}
+	simulation_timer.finish();
 	this->update_camera_movement(delta_seconds);
 	error_code_ = update_revision_occupancy();
 	if (error_code_ != FT_ERR_SUCCESS)
@@ -12563,8 +12573,10 @@ GameSession::Action GameSession::update(double delta_seconds,
 		&& (this->pending_primary_presses_ != 0U || observed_primary_presses != 0U);
 	bool checkpoint_pending = false;
 	bool freeze_gameplay = false;
+	RuntimeAnalyticsTimer checkpoint_timer(RuntimeAnalyticsScope::GAMEPLAY_CHECKPOINT);
 	const int32_t checkpoint_result = this->advance_save_checkpoint(false,
 		&checkpoint_pending, &freeze_gameplay, queued_mining_press);
+	checkpoint_timer.finish();
 	if (checkpoint_result != FT_ERR_SUCCESS)
 	{
 		error_code_ = checkpoint_result;

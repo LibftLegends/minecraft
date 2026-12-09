@@ -1584,42 +1584,6 @@ namespace
 		return (local_y + 1 >= first_y_plus_one);
 	}
 
-	uint8_t snapshot_sky_after_block_change(
-		const WorldGenerationPipeline::WorldChunkSnapshot &snapshot,
-		incremental_light_scratch &scratch,
-		int32_t chunk_x, int32_t chunk_z, int32_t local_x, int32_t local_y,
-		int32_t local_z, uint32_t new_block_id) noexcept
-	{
-		const voxel_block_metadata *metadata =
-			&voxel_get_block_metadata(new_block_id);
-		uint8_t source_sky;
-		uint8_t attenuation;
-
-		if (metadata->occludes_faces != FT_FALSE
-			|| metadata->light_attenuation >= 15U)
-			return (0U);
-		/* The above cell may still carry the old dark value because the
-		 * opaque block being removed prevented its prior skylight. Re-open a
-		 * true sky column from voxel geometry instead of inheriting that stale
-		 * derived light sample. */
-		if (local_y + 1 >= GAME_VOXEL_CHUNK_HEIGHT
-			|| snapshot_column_has_direct_sky(snapshot, scratch,
-				local_x, local_y + 1, local_z))
-			return (15U);
-		attenuation = metadata->light_attenuation;
-		if (local_y + 1 >= GAME_VOXEL_CHUNK_HEIGHT)
-			source_sky = 15U;
-		else if (WorldChunkSnapshotReader::lookup_snapshot_light(
-			const_cast<WorldGenerationPipeline::WorldChunkSnapshot *>(&snapshot),
-			chunk_x * GAME_VOXEL_CHUNK_WIDTH + local_x, local_y + 1,
-			chunk_z * GAME_VOXEL_CHUNK_DEPTH + local_z, &source_sky)
-			!= FT_ERR_SUCCESS)
-			return (0U);
-		source_sky = voxel_light_sky(source_sky);
-		return (source_sky > attenuation
-			? static_cast<uint8_t>(source_sky - attenuation) : 0U);
-	}
-
 	bool snapshot_light_face_is_blocked(
 		const WorldGenerationPipeline::WorldChunkSnapshot &snapshot,
 		int32_t local_x, int32_t local_z) noexcept
@@ -1958,14 +1922,10 @@ namespace
 			return (0U);
 		metadata = &voxel_get_block_metadata(block_id);
 		if (channel == 1U)
-		{
 			result = voxel_block_emitted_light_level(block_id);
-			if (result != 0U)
-				return (result);
-		}
 		if (metadata->light_attenuation >= 15U
 			|| metadata->occludes_faces != FT_FALSE)
-			return (0U);
+			return (result);
 		if (channel == 0U
 			&& snapshot_column_has_direct_sky(snapshot, scratch,
 				x, y, z))
@@ -2151,65 +2111,6 @@ namespace
 				!= FT_ERR_SUCCESS)
 				return (FT_ERR_NO_MEMORY);
 		}
-		if (*state_initialized == FT_FALSE && external_source == FT_FALSE)
-		{
-			const uint8_t new_emission =
-				voxel_block_emitted_light_level(new_block_id);
-			const voxel_block_metadata *old_metadata =
-				&voxel_get_block_metadata(old_block_id);
-			const voxel_block_metadata *new_metadata =
-				&voxel_get_block_metadata(new_block_id);
-			const bool old_blocks_sky = old_metadata->occludes_faces != FT_FALSE
-				|| old_metadata->light_attenuation >= 15U;
-			const bool new_blocks_sky = new_metadata->occludes_faces != FT_FALSE
-				|| new_metadata->light_attenuation >= 15U;
-			if (new_emission != 0U)
-			{
-				if (write_incremental_light(light, scratch, changed_x, changed_y, changed_z,
-					voxel_light_pack(0U, new_emission)) != FT_ERR_SUCCESS)
-					return (FT_ERR_NO_MEMORY);
-				addition_queue.push_back({changed_x, changed_y, changed_z, 1U,
-					new_emission});
-			}
-			uint8_t restored_sky = snapshot_sky_after_block_change(snapshot, scratch,
-				chunk_x, chunk_z, changed_x, changed_y, changed_z, new_block_id);
-			/* The edit snapshot already contains the authoritative sky value at
-		 * this cell.  Preserve it when the edit only removed block light; the
-		 * above-cell estimate is still needed when an opaque block previously
-		 * masked a newly opened sky column. */
-			{
-				const std::size_t changed_index =
-					(static_cast<std::size_t>(changed_z)
-					* static_cast<std::size_t>(GAME_VOXEL_CHUNK_HEIGHT)
-					+ static_cast<std::size_t>(changed_y))
-					* static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
-					+ static_cast<std::size_t>(changed_x);
-				const uint8_t previous_sky = voxel_light_sky(
-					snapshot.existing_light[changed_index]);
-				/* Removing an emissive block must not reinterpret the old sky
-				 * channel as a fresh open-column solve.  The snapshot value is the
-				 * authoritative pre-edit sky state; use it directly for that case.
-				 * For an opaque-block removal, retain the larger derived value so a
-				 * newly opened sky column can still be restored. */
-				if (new_blocks_sky)
-					restored_sky = 0U;
-				else if (voxel_block_emitted_light_level(old_block_id) != 0U
-					&& voxel_block_emitted_light_level(new_block_id) == 0U)
-					restored_sky = previous_sky;
-				else if (old_blocks_sky && previous_sky > restored_sky)
-					restored_sky = previous_sky;
-			}
-			if (restored_sky != 0U)
-			{
-				if (write_incremental_light(light, scratch, changed_x, changed_y, changed_z,
-					voxel_light_pack(restored_sky,
-						voxel_light_block(light.get(changed_x, changed_y, changed_z))))
-					!= FT_ERR_SUCCESS)
-					return (FT_ERR_NO_MEMORY);
-				addition_queue.push_back({changed_x, changed_y, changed_z, 0U,
-					restored_sky});
-			}
-		}
 		if (*state_initialized == FT_FALSE)
 		{
 			*removal_queue_index = 0U;
@@ -2333,25 +2234,14 @@ namespace
 		{
 			try
 			{
-				if (external_source != FT_FALSE)
+				if (external_source != FT_FALSE || old_block_id != new_block_id)
 				{
-					/* Corner receivers can retain light from the other face. */
+					/* An old opaque cell had no light to remove. Recompute it
+					 * after draining removal, so a newly opened path can take
+					 * surviving light from any direction without reviving an
+					 * emitter that the edit just removed. */
 					addition_queue.push_back({changed_x, changed_y, changed_z, 0U, 0U});
 					addition_queue.push_back({changed_x, changed_y, changed_z, 1U, 0U});
-				}
-				else if (old_block_id != new_block_id
-					&& snapshot_column_has_direct_sky(snapshot, scratch,
-						changed_x, changed_y, changed_z))
-				{
-					/* Removing an opaque emitter both withdraws block light and
-					 * can open a sky column. Seed sky while propagation can still
-					 * carry it to cells below the opened block. */
-					const uint8_t packed = light.get(changed_x, changed_y, changed_z);
-					if (write_incremental_light(light, scratch, changed_x, changed_y,
-						changed_z, voxel_light_pack(15U, voxel_light_block(packed)))
-						!= FT_ERR_SUCCESS)
-						return (FT_ERR_NO_MEMORY);
-					addition_queue.push_back({changed_x, changed_y, changed_z, 0U, 15U});
 				}
 			}
 			catch (...)
@@ -2496,7 +2386,7 @@ WorldChunkGenerationWorker &WorldChunkGenerationWorker::operator=(const WorldChu
 }
 
 int32_t WorldChunkGenerationWorker::initialize_chunk_for_generation(
-	WorldGenerationPipeline::Result &result, const WorldGenerationPipeline::Request &request,
+	WorldGenerationPipeline::Result &result, WorldGenerationPipeline::Request &request,
 	const std::atomic<uint64_t> &stream_epoch) noexcept
 {
 	int32_t error_code;
@@ -2546,8 +2436,16 @@ int32_t WorldChunkGenerationWorker::initialize_chunk_for_generation(
 		error_code = FT_ERR_INVALID_STATE;
 	else if (error_code == FT_ERR_NOT_FOUND)
 	{
-		error_code = voxel_generate_chunk_with_stage_mask(chunk.chunk,
-			chunk.world_x, chunk.world_z, request.seed.c_str(), request.config, request.stage_mask);
+		error_code = FT_ERR_SUCCESS;
+		if (request.stream_config != nullptr)
+			error_code = WorldGenerationRequestBuilder::initialize_config(request,
+				*request.stream_config);
+		else if (request.config == nullptr)
+			error_code = FT_ERR_INVALID_STATE;
+		if (error_code == FT_ERR_SUCCESS)
+			error_code = voxel_generate_chunk_with_stage_mask(chunk.chunk,
+				chunk.world_x, chunk.world_z, request.seed.c_str(), *request.config,
+				request.stage_mask);
 		if (stream_request_cancelled(request, stream_epoch))
 			error_code = FT_ERR_INVALID_STATE;
 		else if (error_code == FT_ERR_SUCCESS && !request.feature_plans.empty())

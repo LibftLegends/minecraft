@@ -3,6 +3,7 @@
 #include "../../src/entities/WorldEntityStore.hpp"
 #include "../../src/entities/WorldSpawnerStore.hpp"
 #include "../../src/entities/WorldAnimalSimulation.hpp"
+#include "../../src/entities/WorldProjectileSimulation.hpp"
 #include "../../src/app/GameSessionPersistence.hpp"
 #include "../../src/app/GameSessionEntityState.hpp"
 #include "../../src/transactions/WorldItemPickupTransaction.hpp"
@@ -1523,8 +1524,109 @@ WorldItemStoreValidator &WorldItemStoreValidator::operator=(
 	return (*this);
 }
 
+static int32_t world_item_validator_projectile_rollback()
+{
+	std::unique_ptr<World> world(new (std::nothrow) World());
+	if (world == nullptr)
+		return (FT_ERR_NO_MEMORY);
+	WorldEntityStore entities;
+	WorldSpawnerStore spawners;
+	WorldItemStore items;
+	MinecraftItemCatalog catalog;
+	struct Checkpoint
+	{
+		int32_t result = FT_ERR_IO;
+		uint32_t calls = 0U;
+	} checkpoint;
+	const GameSessionSnapshotWriter writer = {
+		[](void *context) noexcept -> int32_t
+		{
+			auto &state = *static_cast<Checkpoint *>(context);
+			++state.calls;
+			return (state.result);
+		}, &checkpoint};
+	bool changed = true;
+	int32_t result = entities.initialize();
+	if (result == FT_ERR_SUCCESS)
+		result = WorldProjectileSimulation::tick(*world, entities, spawners,
+			items, catalog, 1U, &writer, &changed);
+	if (result != FT_ERR_SUCCESS || changed || checkpoint.calls != 0U)
+		return (FT_ERR_INVALID_STATE);
+
+	result = world->initialize("projectile-rollback-validator");
+	EntityState arrow;
+	arrow.type = static_cast<uint32_t>(EntityState::Kind::PROJECTILE);
+	arrow.health = 2;
+	arrow.position_x = 5.5;
+	arrow.position_y = GAME_VOXEL_CHUNK_HEIGHT - 8.0;
+	arrow.position_z = 5.5;
+	arrow.velocity_x = 0.25;
+	uint32_t flying_id = 0U;
+	if (result == FT_ERR_SUCCESS)
+		result = entities.spawn(arrow, &flying_id);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	/* A flight-only tick can update and roll back without opening the item store. */
+	result = WorldProjectileSimulation::tick(*world, entities, spawners,
+		items, catalog, 1U, &writer, &changed);
+	WorldEntitySnapshot flying = {};
+	if (result != FT_ERR_IO || changed || checkpoint.calls != 1U
+		|| entities.get(flying_id, &flying) != FT_ERR_SUCCESS
+		|| flying.revision != 1U
+		|| std::abs(flying.state.position_x - arrow.position_x) > 1e-9)
+		return (FT_ERR_INVALID_STATE);
+
+	result = items.initialize();
+	if (result == FT_ERR_SUCCESS)
+		result = catalog.initialize();
+	arrow.position_y = GAME_VOXEL_CHUNK_HEIGHT - 0.25;
+	arrow.velocity_y = 0.5;
+	uint32_t hitting_id = 0U;
+	if (result == FT_ERR_SUCCESS)
+		result = entities.spawn(arrow, &hitting_id);
+	std::vector<uint8_t> entities_before;
+	std::vector<uint8_t> items_before;
+	if (result == FT_ERR_SUCCESS)
+		result = entities.serialize(entities_before);
+	if (result == FT_ERR_SUCCESS)
+		result = items.serialize(items_before);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+
+	/* The first arrow moves before the second hits. Failure restores the
+	 * earlier movement, the despawn, and the newly dropped item. */
+	result = WorldProjectileSimulation::tick(*world, entities, spawners,
+		items, catalog, 1U, &writer, &changed);
+	std::vector<uint8_t> entities_after;
+	std::vector<uint8_t> items_after;
+	if (result != FT_ERR_IO || changed || checkpoint.calls != 2U
+		|| entities.serialize(entities_after) != FT_ERR_SUCCESS
+		|| items.serialize(items_after) != FT_ERR_SUCCESS
+		|| entities_before != entities_after || items_before != items_after)
+		return (FT_ERR_INVALID_STATE);
+	checkpoint.result = FT_ERR_SUCCESS;
+	result = WorldProjectileSimulation::tick(*world, entities, spawners,
+		items, catalog, 1U, &writer, &changed);
+	std::vector<WorldEntitySnapshot> projectiles;
+	if (result != FT_ERR_SUCCESS || !changed || checkpoint.calls != 3U
+		|| entities.snapshot_projectiles(1U, projectiles) != FT_ERR_SUCCESS
+		|| projectiles.size() != 1U || projectiles.front().state.id != flying_id
+		|| projectiles.front().revision != 2U
+		|| entities.get(hitting_id, &flying) != FT_ERR_NOT_FOUND)
+		return (FT_ERR_INVALID_STATE);
+	std::printf("world-items: idle projectile tick and mixed flight/impact rollback passed\n");
+	return (FT_ERR_SUCCESS);
+}
+
 int WorldItemStoreValidator::validate() const
 {
+	const int32_t projectile_result = world_item_validator_projectile_rollback();
+	if (projectile_result != FT_ERR_SUCCESS)
+	{
+		std::fprintf(stderr,
+			"world-items: projectile validation failed code=%d\n", projectile_result);
+		return (1);
+	}
 	const int32_t boat_transfer_result = world_item_validator_boat_transfer();
 	if (boat_transfer_result != FT_ERR_SUCCESS)
 	{

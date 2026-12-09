@@ -69,6 +69,10 @@ class WorldEntityStore
 	int32_t get(uint32_t entity_id,
 		WorldEntitySnapshot *snapshot_out) const noexcept;
 	int32_t snapshot(std::vector<WorldEntitySnapshot> &snapshots_out) const noexcept;
+	/* Copies only projectile entities. The empty path does not allocate or
+	 * scan other entities. More than maximum_results leaves the output intact. */
+	int32_t snapshot_projectiles(std::size_t maximum_results,
+		std::vector<WorldEntitySnapshot> &snapshots_out) const noexcept;
 	/* Returns entities within a finite 3D radius in stable ID order. If more
 	 * than maximum_results match, the output is left unchanged and FULL is
 	 * returned so simulation callers cannot mistake a truncated view for all
@@ -92,6 +96,7 @@ class WorldEntityStore
 	mutable std::mutex mutex_;
 	std::map<uint32_t, Entry> entities_;
 	uint32_t next_entity_id_;
+	std::size_t projectile_count_ = 0U;
 	bool initialized_;
 
 	static bool state_is_valid(const EntityState &state) noexcept;

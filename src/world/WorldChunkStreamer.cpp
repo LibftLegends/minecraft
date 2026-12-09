@@ -1,9 +1,13 @@
 #include "../../src/world/WorldChunkStreamer.hpp"
+#if defined(LIBFT_ENABLE_ANALYTICS)
+# include "../../Libft/Modules/CMA/cma_lock_diagnostics.hpp"
+#endif
 #include "../../src/diagnostics/RuntimeAnalytics.hpp"
 #include "../../Libft/Modules/Basic/limits.hpp"
 #include <cstdlib>
 #include <cstdio>
 #include <chrono>
+#include <functional>
 #include "../../src/world/WorldChunkSnapshotCapture.hpp"
 #if defined(LIBFT_ENABLE_ANALYTICS)
 #endif
@@ -244,25 +248,33 @@ int32_t WorldChunkStreamer::initialize_pipeline() noexcept
 	if (error_code != FT_ERR_SUCCESS)
 		return (error_code);
 	error_code = this->start_remesh_capture_worker();
+	if (error_code == FT_ERR_SUCCESS && this->world_.terrain_chunk_store().is_initialized())
+		error_code = this->start_stream_save_worker();
 	if (error_code != FT_ERR_SUCCESS)
+	{
+		this->stop_remesh_capture_worker();
 		(void)this->generation_pipeline_.destroy();
+	}
 	return (error_code);
 }
 
 void WorldChunkStreamer::reset() noexcept
 {
 	this->world_epoch_ += 1U;
+	this->stop_stream_save_worker();
 	this->remesh_capture_relevance_epoch_.store(this->stream_relevance_epoch_);
 	this->stop_remesh_capture_worker();
 	{
 		std::lock_guard<std::mutex> lock(this->remesh_capture_mutex_);
-		this->remesh_capture_failures_.clear();
+		this->remesh_capture_failure_count_ = 0U;
 	}
 	(void)this->generation_pipeline_.destroy();
+	this->stream_generation_config_.reset();
 	this->stream_candidates_radius_ = -1;
 	this->stream_candidate_cursor_ = 0U;
 	this->stream_candidate_lookup_.clear();
 	this->dirty_remesh_cursor_ = 0;
+	this->orphan_remesh_scan_cursor_ = 0;
 	this->remesh_queue_peak_ = 0U;
 	this->remesh_starvation_promotions_ = 0U;
 	this->stale_result_count_ = 0U;
@@ -299,6 +311,119 @@ void WorldChunkStreamer::reset() noexcept
 	this->deferred_pending_edits_.clear();
 	this->deferred_touched_chunks_.clear();
 	this->priority_remeshes_.clear();
+}
+
+int32_t WorldChunkStreamer::start_stream_save_worker() noexcept
+{
+	if (this->stream_save_thread_.joinable())
+		return (FT_ERR_SUCCESS);
+	this->stream_save_stopping_ = false;
+	try
+	{
+		this->stream_save_thread_ = std::thread(
+			&WorldChunkStreamer::run_stream_save_worker, this,
+			std::ref(this->world_.terrain_chunk_store()));
+	}
+	catch (...)
+	{
+		return (FT_ERR_NO_MEMORY);
+	}
+	return (FT_ERR_SUCCESS);
+}
+
+void WorldChunkStreamer::stop_stream_save_worker() noexcept
+{
+	{
+		std::lock_guard<std::mutex> lock(this->stream_save_mutex_);
+		this->stream_save_stopping_ = true;
+	}
+	this->stream_save_condition_.notify_one();
+	if (this->stream_save_thread_.joinable())
+		this->stream_save_thread_.join();
+	this->stream_save_pending_.reset();
+	this->stream_save_completed_.reset();
+}
+
+int32_t WorldChunkStreamer::enqueue_stream_save(
+	std::unique_ptr<WorldGenerationPipeline::Result> &result) noexcept
+{
+	if (!this->stream_save_thread_.joinable())
+	{
+		const int32_t error = this->start_stream_save_worker();
+		if (error != FT_ERR_SUCCESS)
+			return (error);
+	}
+	{
+		std::lock_guard<std::mutex> lock(this->stream_save_mutex_);
+		this->stream_save_pending_ = std::move(result);
+	}
+	this->stream_save_condition_.notify_one();
+	return (FT_ERR_SUCCESS);
+}
+
+bool WorldChunkStreamer::stream_save_busy() noexcept
+{
+	std::lock_guard<std::mutex> lock(this->stream_save_mutex_);
+	return (this->stream_save_active_ || this->stream_save_pending_ != nullptr
+		|| this->stream_save_completed_ != nullptr);
+}
+
+std::unique_ptr<WorldGenerationPipeline::Result>
+	WorldChunkStreamer::poll_stream_save() noexcept
+{
+	std::lock_guard<std::mutex> lock(this->stream_save_mutex_);
+	return (std::move(this->stream_save_completed_));
+}
+
+void WorldChunkStreamer::run_stream_save_worker(WorldTerrainChunkStore &store) noexcept
+{
+#if defined(LIBFT_ENABLE_ANALYTICS)
+	cma_set_lock_diagnostic_thread_name("terrain-save");
+#endif
+	while (true)
+	{
+		std::unique_ptr<WorldGenerationPipeline::Result> result;
+		{
+			std::unique_lock<std::mutex> lock(this->stream_save_mutex_);
+			this->stream_save_condition_.wait(lock, [this]
+			{
+				return (this->stream_save_stopping_ || this->stream_save_pending_ != nullptr);
+			});
+			if (this->stream_save_stopping_)
+				return ;
+			result = std::move(this->stream_save_pending_);
+			this->stream_save_active_ = true;
+		}
+#if defined(LIBFT_ENABLE_ANALYTICS)
+		const auto start = std::chrono::steady_clock::now();
+#endif
+		if (result->relevance_epoch != this->remesh_capture_relevance_epoch_.load()
+			|| result->generation_revision != this->stream_save_generation_revision_.load())
+			result->error_code = FT_ERR_INVALID_STATE;
+		else
+		{
+			result->error_code = store.commit_stream_chunk(result->chunk_x, result->chunk_z,
+				result->staged_terrain_chunk,
+				result->stream_fluid_changed ? &result->chunk->chunk : nullptr,
+				result->loaded_from_terrain_store || result->stream_terrain_saved);
+			result->stream_terrain_saved = result->error_code == FT_ERR_SUCCESS;
+		}
+#if defined(LIBFT_ENABLE_ANALYTICS)
+		const uint64_t elapsed_us = static_cast<uint64_t>(
+			std::chrono::duration_cast<std::chrono::microseconds>(
+				std::chrono::steady_clock::now() - start).count());
+		if (elapsed_us >= 8000U)
+			std::fprintf(stderr,
+				"[Analytics][World] slow streamed save chunk=(%d,%d) worker_us="
+				FT_UINT64_DECIMAL_FORMAT " result=%d\n",
+				result->chunk_x, result->chunk_z, elapsed_us, result->error_code);
+#endif
+		{
+			std::lock_guard<std::mutex> lock(this->stream_save_mutex_);
+			this->stream_save_completed_ = std::move(result);
+			this->stream_save_active_ = false;
+		}
+	}
 }
 
 int32_t WorldChunkStreamer::start_remesh_capture_worker() noexcept
@@ -348,6 +473,9 @@ void WorldChunkStreamer::stop_remesh_capture_worker() noexcept
 
 void WorldChunkStreamer::run_remesh_capture_worker() noexcept
 {
+#if defined(LIBFT_ENABLE_ANALYTICS)
+	cma_set_lock_diagnostic_thread_name("remesh-capture");
+#endif
 	while (true)
 	{
 		RemeshCaptureTask task;
@@ -527,19 +655,12 @@ void WorldChunkStreamer::run_remesh_capture_worker() noexcept
 					static_cast<unsigned long long>(task.request_id), task.chunk_x,
 					task.chunk_z, error_code);
 		#endif
-			try
-			{
-				std::lock_guard<std::mutex> failure_lock(
-					this->remesh_capture_mutex_);
-				this->remesh_capture_failures_.push_back({task.chunk_x,
-					task.chunk_z, task.request_id, error_code});
-			}
-			catch (...)
-			{
-				/* The main-thread cleanup queue is bounded by the capture queue;
-				 * if reporting itself cannot allocate, the pending request will be
-				 * invalidated by the normal cancellation/relevance path. */
-			}
+			std::lock_guard<std::mutex> failure_lock(this->remesh_capture_mutex_);
+			/* At saturation the rotating orphan check still recovers any
+			 * failure that could not be reported directly. */
+			if (this->remesh_capture_failure_count_ < this->remesh_capture_failures_.size())
+				this->remesh_capture_failures_[this->remesh_capture_failure_count_++] =
+					{task.chunk_x, task.chunk_z, task.request_id};
 		}
 		{
 			std::lock_guard<std::mutex> lock(this->remesh_capture_mutex_);
@@ -743,6 +864,7 @@ int32_t WorldChunkStreamer::update(int32_t generation_budget,
 			"[WorldGen] stream radius changed old=%d new=%d\n",
 			this->stream_candidates_radius_, stream_radius);
 	#endif
+		const RuntimeAnalyticsTimer rebuild_timer(RuntimeAnalyticsScope::WORLD_STREAM_PLAN);
 		WorldChunkCandidateScanner::prepare_stream_candidates(*this,
 			stream_radius);
 	}
@@ -829,6 +951,7 @@ const voxel_light_update_config &
 void WorldChunkStreamer::bump_generation_revision() noexcept
 {
 	this->generation_revision_ += 1U;
+	this->stream_save_generation_revision_.store(this->generation_revision_);
 }
 
 WorldGenerationPipeline &WorldChunkStreamer::pipeline() noexcept
@@ -1212,7 +1335,9 @@ int32_t WorldChunkStreamer::queue_chunk_remesh(WorldChunk &chunk,
 	}
 	try
 	{
-		std::lock_guard<std::mutex> lock(this->remesh_capture_mutex_);
+		std::unique_lock<std::mutex> lock(this->remesh_capture_mutex_, std::try_to_lock);
+		if (!lock.owns_lock())
+			return (FT_ERR_FULL);
 		std::deque<RemeshCaptureTask>::iterator iterator;
 
 		if (this->remesh_capture_stopping_)
@@ -1263,51 +1388,60 @@ int32_t WorldChunkStreamer::queue_chunk_remesh(WorldChunk &chunk,
 
 void WorldChunkStreamer::drain_remesh_capture_failures() noexcept
 {
-	std::deque<RemeshCaptureFailure> failures;
+	const RuntimeAnalyticsTimer timer(RuntimeAnalyticsScope::WORLD_REMESH_CAPTURE_FAILURES);
+	decltype(this->remesh_capture_failures_) failures;
+	std::size_t failure_count;
 	{
-		std::lock_guard<std::mutex> lock(this->remesh_capture_mutex_);
-		failures.swap(this->remesh_capture_failures_);
+		std::unique_lock<std::mutex> lock(this->remesh_capture_mutex_, std::try_to_lock);
+		if (!lock.owns_lock())
+			return ;
+		failure_count = this->remesh_capture_failure_count_;
+		std::copy_n(this->remesh_capture_failures_.begin(), failure_count, failures.begin());
+		this->remesh_capture_failure_count_ = 0U;
 	}
-	while (!failures.empty())
+	for (std::size_t index = 0U; index < failure_count; ++index)
 	{
-		this->world_.clear_pending_remesh_unlocked(failures.front().chunk_x,
-			failures.front().chunk_z, failures.front().request_id);
-		failures.pop_front();
+		const auto &failure = failures[index];
+		this->world_.clear_pending_remesh_unlocked(failure.chunk_x, failure.chunk_z,
+			failure.request_id);
 	}
 }
 
 void WorldChunkStreamer::recover_orphaned_remesh_markers() noexcept
 {
-	for (int32_t index = 0; index < this->world_.chunk_count; ++index)
+	const RuntimeAnalyticsTimer timer(RuntimeAnalyticsScope::WORLD_REMESH_ORPHAN_SCAN);
+	constexpr int32_t max_slots_per_frame = 64;
+	const int32_t chunk_count = this->world_.chunk_count;
+	if (chunk_count <= 0)
+		return ;
+	this->orphan_remesh_scan_cursor_ %= chunk_count;
+	for (int32_t scanned = 0; scanned < std::min(max_slots_per_frame, chunk_count); ++scanned)
 	{
-		WorldChunk &chunk = this->world_.chunks[index];
-		bool capture_owned = false;
+		WorldChunk &chunk = this->world_.chunks[this->orphan_remesh_scan_cursor_];
 
+		this->orphan_remesh_scan_cursor_ =
+			(this->orphan_remesh_scan_cursor_ + 1) % chunk_count;
 		if (!chunk.initialized || chunk.pending_mesh_request_id == 0U)
 			continue ;
+		bool capture_owned;
 		{
-			std::lock_guard<std::mutex> lock(this->remesh_capture_mutex_);
-			if (this->remesh_capture_processing_request_id_
-				== chunk.pending_mesh_request_id)
-				capture_owned = true;
-			for (const RemeshCaptureTask &task : this->remesh_capture_tasks_)
-			{
-				if (task.request_id == chunk.pending_mesh_request_id)
-				{
-					capture_owned = true;
-					break ;
-				}
-			}
+			std::unique_lock<std::mutex> lock(this->remesh_capture_mutex_, std::try_to_lock);
+			if (!lock.owns_lock())
+				break ;
+			capture_owned = this->remesh_capture_processing_request_id_
+				== chunk.pending_mesh_request_id
+				|| std::any_of(this->remesh_capture_tasks_.begin(),
+					this->remesh_capture_tasks_.end(), [&chunk](const RemeshCaptureTask &task)
+					{ return (task.request_id == chunk.pending_mesh_request_id); });
 		}
 		if (capture_owned
 			|| this->generation_pipeline_.has_request_or_result(
-				chunk.pending_mesh_request_id))
+				chunk.pending_mesh_request_id, false))
 			continue ;
 		chunk.clear_pending_remesh_request();
 		chunk.mesh_dirty = true;
-		/* Recovery only restores ownership state.  The normal dirty scheduler
-		 * will choose geometry-only or full lighting from the current versions;
-		 * creating an empty priority entry here can discard a newer edit seed. */
+		/* Recovery only restores ownership state. The normal dirty scheduler
+		 * retains any newer edit seed. */
 	}
 }
 

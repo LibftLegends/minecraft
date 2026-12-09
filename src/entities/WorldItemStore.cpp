@@ -591,43 +591,93 @@ int32_t WorldItemStore::query_nearby(double x, double y, double z,
 	double radius, uint64_t actor_id, uint64_t server_tick,
 	std::vector<WorldItemSnapshot> *snapshots_out) const noexcept
 {
-	return (this->query_internal(x, y, z, radius, actor_id, server_tick,
+	return (this->query_snapshots(x, y, z, radius, actor_id, server_tick,
 		true, snapshots_out));
 }
 
 int32_t WorldItemStore::query_renderable(double x, double y, double z,
 	double radius, std::vector<WorldItemSnapshot> *snapshots_out) const noexcept
 {
-	return (this->query_internal(x, y, z, radius, 0U, 0U, false,
+	return (this->query_snapshots(x, y, z, radius, 0U, 0U, false,
 		snapshots_out));
 }
 
 int32_t WorldItemStore::query_render_positions(double x, double y, double z,
-	double radius, std::vector<WorldItemRenderPosition> *positions_out) const noexcept
+	double radius, std::vector<WorldItemRenderPosition> *positions_out,
+	bool wait_for_store) const noexcept
 {
-	return (this->query_internal(x, y, z, radius, 0U, 0U, false,
-		positions_out));
+	return (this->query_snapshots(x, y, z, radius, 0U, 0U, false,
+		positions_out, wait_for_store));
+}
+
+int32_t WorldItemStore::refresh_render_positions(double x, double y, double z,
+	WorldItemRenderQuery &query) const noexcept
+{
+	WorldItemRenderQuery staged;
+	const double dx = x - query.x;
+	const double dy = y - query.y;
+	const double dz = z - query.z;
+	if (dx * dx + dy * dy + dz * dz <= 0.25)
+		staged.revision = query.revision;
+	const uint64_t cached_revision = staged.revision;
+	const int32_t result = this->query_internal<WorldItemRenderPosition>(
+		x, y, z, 32.5, 0U, 0U, false,
+		[&staged](const WorldItemRenderPosition &position)
+		{
+			staged.positions[staged.count++] = position;
+		}, false, &staged.revision);
+	if (result != FT_ERR_SUCCESS || staged.revision == cached_revision)
+		return (result);
+	std::copy_n(staged.positions.begin(), staged.count, query.positions.begin());
+	query.count = staged.count;
+	query.revision = staged.revision;
+	query.x = x;
+	query.y = y;
+	query.z = z;
+	return (FT_ERR_SUCCESS);
 }
 
 template<typename Snapshot>
-int32_t WorldItemStore::query_internal(double x, double y, double z,
-	double radius, uint64_t actor_id, uint64_t server_tick,
-	bool respect_owner_lock,
-	std::vector<Snapshot> *snapshots_out) const noexcept
+int32_t WorldItemStore::query_snapshots(double x, double y, double z,
+	double radius, uint64_t actor_id, uint64_t server_tick, bool respect_owner_lock,
+	std::vector<Snapshot> *snapshots_out, bool wait_for_store) const noexcept
 {
+	if (snapshots_out == nullptr)
+		return (FT_ERR_INVALID_ARGUMENT);
 	std::vector<Snapshot> staged;
+	const int32_t result = this->query_internal<Snapshot>(x, y, z, radius,
+		actor_id, server_tick, respect_owner_lock,
+		[&staged](const Snapshot &snapshot) { staged.push_back(snapshot); },
+		wait_for_store);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	std::sort(staged.begin(), staged.end(),
+		[](const Snapshot &left, const Snapshot &right)
+		{
+			return (left.entity_id < right.entity_id);
+		});
+	snapshots_out->swap(staged);
+	return (FT_ERR_SUCCESS);
+}
+
+template<typename Snapshot, typename Append>
+int32_t WorldItemStore::query_internal(double x, double y, double z,
+	double radius, uint64_t actor_id, uint64_t server_tick, bool respect_owner_lock,
+	Append &&append, bool wait_for_store, uint64_t *revision) const noexcept
+{
 	int32_t center_x;
 	int32_t center_z;
 	int32_t radius_chunks;
 	int32_t error_code;
 	std::size_t scanned_count = 0U;
+	std::size_t result_count = 0U;
 	int64_t min_chunk_x;
 	int64_t max_chunk_x;
 	int64_t min_chunk_z;
 	int64_t max_chunk_z;
 	const double radius_squared = radius * radius;
 
-	if (snapshots_out == nullptr || !std::isfinite(x) || !std::isfinite(y)
+	if (!std::isfinite(x) || !std::isfinite(y)
 		|| !std::isfinite(z) || !std::isfinite(radius) || radius <= 0.0
 		|| radius > WorldItemStore::MAX_QUERY_RADIUS)
 		return (FT_ERR_INVALID_ARGUMENT);
@@ -650,9 +700,15 @@ int32_t WorldItemStore::query_internal(double x, double y, double z,
 		static_cast<int64_t>(std::numeric_limits<int32_t>::min()));
 	max_chunk_z = std::min(max_chunk_z,
 		static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
-	std::unique_lock<std::mutex> lock(this->mutex_);
+	std::unique_lock<std::mutex> lock(this->mutex_, std::defer_lock);
+	if (wait_for_store)
+		lock.lock();
+	else if (!lock.try_lock())
+		return (FT_ERR_THREAD_BUSY);
 	if (!this->initialized_)
 		return (FT_ERR_INVALID_OPERATION);
+	if (revision != nullptr && *revision == this->change_revision_)
+		return (FT_ERR_SUCCESS);
 	try
 	{
 		for (int64_t chunk_z = min_chunk_z; chunk_z <= max_chunk_z; ++chunk_z)
@@ -691,9 +747,10 @@ int32_t WorldItemStore::query_internal(double x, double y, double z,
 							|| actor_id == entry.owner_id
 							|| server_tick >= entry.owner_lock_until_tick))
 					{
-						if (staged.size() >= WorldItemStore::MAX_QUERY_RESULTS)
+						if (result_count == WorldItemStore::MAX_QUERY_RESULTS)
 							return (FT_ERR_FULL);
-						staged.push_back(snapshot);
+						append(snapshot);
+						++result_count;
 					}
 				}
 			}
@@ -703,13 +760,8 @@ int32_t WorldItemStore::query_internal(double x, double y, double z,
 	{
 		return (FT_ERR_NO_MEMORY);
 	}
-	lock.unlock();
-	std::sort(staged.begin(), staged.end(),
-		[](const Snapshot &left, const Snapshot &right)
-		{
-			return (left.entity_id < right.entity_id);
-		});
-	snapshots_out->swap(staged);
+	if (revision != nullptr)
+		*revision = this->change_revision_;
 	return (FT_ERR_SUCCESS);
 }
 

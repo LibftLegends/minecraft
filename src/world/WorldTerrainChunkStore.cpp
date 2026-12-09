@@ -324,12 +324,52 @@ int32_t WorldTerrainChunkStore::commit_staged_chunk(int32_t chunk_x,
 int32_t WorldTerrainChunkStore::commit_staged_chunk_locked(int32_t chunk_x,
 	int32_t chunk_z, StagedChunk &staged, bool replace_existing) const noexcept
 {
-	if (staged.path_.empty())
-		return (FT_ERR_INVALID_STATE);
 	std::string destination;
-	int32_t result = this->chunk_path(chunk_x, chunk_z, destination, false);
+	const int32_t result = this->chunk_path(chunk_x, chunk_z, destination, false);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
+	return (commit_staged_file(destination, staged, replace_existing));
+}
+
+int32_t WorldTerrainChunkStore::commit_stream_chunk(int32_t chunk_x,
+	int32_t chunk_z, StagedChunk &staged, const game_voxel_chunk *updated_voxels,
+	bool replace_existing) noexcept
+{
+	std::string destination;
+	{
+		std::lock_guard<std::mutex> lock(this->mutex_);
+		if (this->stream_write_active_ || this->chunk_is_reserved(chunk_x, chunk_z))
+			return (FT_ERR_THREAD_BUSY);
+		const int32_t result = this->chunk_path(chunk_x, chunk_z, destination, false);
+		if (result != FT_ERR_SUCCESS)
+			return (result);
+		this->stream_write_x_ = chunk_x;
+		this->stream_write_z_ = chunk_z;
+		this->stream_write_active_ = true;
+	}
+	StagedChunk updated;
+	int32_t result;
+	if (updated_voxels != nullptr)
+	{
+		result = updated.prepare(destination, chunk_x, chunk_z, *updated_voxels);
+		if (result == FT_ERR_SUCCESS)
+			result = commit_staged_file(destination, updated, replace_existing);
+	}
+	else
+		result = commit_staged_file(destination, staged, replace_existing);
+	{
+		std::lock_guard<std::mutex> lock(this->mutex_);
+		this->stream_write_active_ = false;
+	}
+	return (result);
+}
+
+int32_t WorldTerrainChunkStore::commit_staged_file(const std::string &destination,
+	StagedChunk &staged, bool replace_existing) noexcept
+{
+	if (staged.path_.empty())
+		return (FT_ERR_INVALID_STATE);
+	int32_t result;
 	if (destination != staged.destination_)
 		return (FT_ERR_INVALID_ARGUMENT);
 	/* An edit usually replaces an existing regular file. Resolving that file
@@ -380,7 +420,8 @@ int32_t WorldTerrainChunkStore::reserve_prepared_edit(PreparedEdit &edit) noexce
 	if (!this->initialized_ || edit.reservation_owner.load() != nullptr || edit.published
 		|| edit.destination.empty())
 		return (FT_ERR_INVALID_STATE);
-	if (this->reserved_edit_.load() != nullptr)
+	if (this->reserved_edit_.load() != nullptr
+		|| this->chunk_is_reserved(edit.chunk_x, edit.chunk_z))
 		return (FT_ERR_THREAD_BUSY);
 	edit.reservation_owner = this;
 	this->reserved_edit_.store(&edit);
@@ -418,7 +459,9 @@ bool WorldTerrainChunkStore::has_reserved_edit() const noexcept
 bool WorldTerrainChunkStore::chunk_is_reserved(int32_t chunk_x, int32_t chunk_z) const noexcept
 {
 	const PreparedEdit *edit = this->reserved_edit_.load();
-	return (edit != nullptr && edit->chunk_x == chunk_x && edit->chunk_z == chunk_z);
+	return ((edit != nullptr && edit->chunk_x == chunk_x && edit->chunk_z == chunk_z)
+		|| (this->stream_write_active_ && this->stream_write_x_ == chunk_x
+			&& this->stream_write_z_ == chunk_z));
 }
 
 int32_t WorldTerrainChunkStore::load_chunk(int32_t chunk_x, int32_t chunk_z,
@@ -433,9 +476,13 @@ int32_t WorldTerrainChunkStore::load_chunk(int32_t chunk_x, int32_t chunk_z,
 }
 
 int32_t WorldTerrainChunkStore::capture_stream_path(int32_t chunk_x,
-	int32_t chunk_z, std::string &path_out) const noexcept
+	int32_t chunk_z, std::string &path_out, bool wait_for_store) const noexcept
 {
-	std::lock_guard<std::mutex> lock(this->mutex_);
+	std::unique_lock<std::mutex> lock(this->mutex_, std::defer_lock);
+	if (wait_for_store)
+		lock.lock();
+	else if (!lock.try_lock())
+		return (FT_ERR_THREAD_BUSY);
 	path_out.clear();
 	if (!this->initialized_)
 		return (FT_ERR_SUCCESS);

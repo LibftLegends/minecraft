@@ -23,6 +23,81 @@
 
 namespace
 {
+	static int32_t validate_item_marker_budget(World &world)
+	{
+		constexpr int width = 240;
+		constexpr int height = 180;
+		constexpr int item_count = 16;
+		const int32_t item_id = MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
+			+ static_cast<int32_t>(VOXEL_GENERATOR_STONE_BLOCK);
+		const double camera_y = GAME_VOXEL_CHUNK_HEIGHT + 8.0;
+		MinecraftItemCatalog catalog;
+		WorldEntityStore entities;
+		WorldSpawnerStore spawners;
+		WorldItemStore items;
+		std::unique_ptr<VoxelRenderer> renderer(new (std::nothrow) VoxelRenderer());
+		if (renderer == nullptr)
+			return (FT_ERR_NO_MEMORY);
+		int32_t result = catalog.initialize();
+		if (result == FT_ERR_SUCCESS)
+			result = items.initialize();
+		for (int index = 0; index < item_count && result == FT_ERR_SUCCESS; ++index)
+		{
+			ft_sharedptr<game_item> stack;
+			uint64_t entity_id = 0U;
+			result = catalog.create_item(item_id, 1, &stack);
+			if (result == FT_ERR_SUCCESS)
+				result = items.spawn(stack, 4.0 + index % 4, camera_y + index / 4 - 2.0,
+					12.0, 1U, 0U, 0U, &entity_id);
+		}
+		if (result != FT_ERR_SUCCESS)
+			return (result);
+		std::vector<uint32_t> pixels(width * height);
+		ft_render_framebuffer framebuffer = {width, height, pixels.data()};
+		Camera camera;
+		camera.initialize();
+		camera.x = 5.5;
+		camera.y = camera_y;
+		camera.z = 4.0;
+		camera.yaw = 0.0;
+		camera.pitch = 0.0;
+		renderer->render_world(framebuffer, camera, world, nullptr);
+		const auto background = pixels;
+		result = world.attach_entity_stores(entities, spawners, items, catalog);
+		if (result != FT_ERR_SUCCESS)
+			return (result);
+		const auto touched_marker_centers = [&]()
+		{
+			renderer->render_world(framebuffer, camera, world, nullptr);
+			const double focal_length = width / (2.0 * std::tan(40.0 * std::acos(-1.0) / 180.0));
+			int count = 0;
+			for (int index = 0; index < item_count; ++index)
+			{
+				const int x = static_cast<int>(width * 0.5
+					+ (index % 4 - 1.5) * focal_length / 8.0);
+				const int y = static_cast<int>(height * 0.5
+					- (index / 4 - 1.88) * focal_length / 8.0);
+				const std::size_t center = static_cast<std::size_t>(y * width + x);
+				if (pixels[center] != background[center])
+					++count;
+			}
+			return (count);
+		};
+		const int first_frame = touched_marker_centers();
+		int settled = first_frame;
+		for (int frame = 0; frame < 24 && settled < item_count; ++frame)
+			settled = touched_marker_centers();
+		world.detach_entity_stores();
+		if (first_frame > 8 || settled != item_count)
+		{
+			std::fprintf(stderr, "block-edit: marker budget first=%d settled=%d\n",
+				first_frame, settled);
+			return (FT_ERR_INVALID_STATE);
+		}
+		std::printf("block-edit: item marker visibility settled across frames\n");
+		return (FT_ERR_SUCCESS);
+	}
+
 	static int32_t validate_ground_item_snapshot_refresh()
 	{
 		MinecraftItemCatalog catalog;
@@ -60,6 +135,17 @@ namespace
 			|| positions[1].entity_id != entities[1]
 			|| positions[1].item_id != item_id || std::abs(positions[1].x - 0.5) > 1.0e-9)
 			return (ApplicationError::fail("block-edit ground item render positions", 1));
+		WorldItemRenderQuery render_query;
+		result = items.refresh_render_positions(0.0, 1.0, 0.0, render_query);
+		if (result != FT_ERR_SUCCESS || render_query.count != 2U
+			|| render_query.revision == 0U)
+			return (ApplicationError::fail("block-edit fixed render query", 1));
+		result = items.refresh_render_positions(0.25, 1.0, 0.0, render_query);
+		if (result != FT_ERR_SUCCESS || std::abs(render_query.x) > 1.0e-9)
+			return (ApplicationError::fail("block-edit fixed render query reuse", 1));
+		result = items.refresh_render_positions(0.75, 1.0, 0.0, render_query);
+		if (result != FT_ERR_SUCCESS || std::abs(render_query.x - 0.75) > 1.0e-9)
+			return (ApplicationError::fail("block-edit fixed render query camera refresh", 1));
 		int32_t merged = 0;
 		result = items.merge_stacks(entities[0], nearby[0].entity_revision,
 			entities[1], nearby[1].entity_revision, &merged);
@@ -79,9 +165,21 @@ namespace
 		if (result != FT_ERR_SUCCESS || positions.size() != 2U
 			|| positions[0].entity_id != entities[0] || positions[1].entity_id != entities[1])
 			return (ApplicationError::fail("block-edit ground item render publication", 1));
+		result = items.refresh_render_positions(0.75, 1.0, 0.0, render_query);
+		if (result != FT_ERR_SUCCESS || render_query.count != 2U)
+			return (ApplicationError::fail("block-edit fixed render query pending item", 1));
+		const uint64_t before_publication = render_query.revision;
+		result = items.publish_spawn(pending_id, 1U);
+		if (result == FT_ERR_SUCCESS)
+			result = items.refresh_render_positions(0.75, 1.0, 0.0, render_query);
+		if (result != FT_ERR_SUCCESS || render_query.count != 3U
+			|| render_query.revision == before_publication)
+			return (ApplicationError::fail("block-edit fixed render query publication", 1));
 		result = items.despawn(pending_id, 1U);
-		if (result != FT_ERR_SUCCESS)
-			return (ApplicationError::fail("block-edit ground item pending cleanup", result));
+		if (result == FT_ERR_SUCCESS)
+			result = items.refresh_render_positions(0.75, 1.0, 0.0, render_query);
+		if (result != FT_ERR_SUCCESS || render_query.count != 2U)
+			return (ApplicationError::fail("block-edit fixed render query despawn", 1));
 		uint64_t inventory_revision = 0U;
 		result = inventory.get_revision(&inventory_revision);
 		WorldItemPickupResult pickup = {};
@@ -458,6 +556,75 @@ namespace
 			return (ApplicationError::fail("block-edit isolated surface opening light", 1));
 	}
 		return (FT_ERR_SUCCESS);
+	}
+
+	static int32_t validate_roofed_side_opening(bool across_chunk_border)
+	{
+		const int32_t x = across_chunk_border ? GAME_VOXEL_CHUNK_WIDTH - 1 : 8;
+		constexpr int32_t y = 32;
+		constexpr int32_t z = 8;
+		const uint32_t lamp = VOXEL_GENERATOR_SHIMMER_STONE_BLOCK;
+		const uint8_t emission = voxel_block_emitted_light_level(lamp);
+		WorldGenerationPipeline::Request request = {};
+		request.operation = WorldGenerationPipeline::WorldGenerationOperation::REMESH;
+		request.snapshot = std::make_unique<WorldGenerationPipeline::WorldChunkSnapshot>();
+		auto &snapshot = *request.snapshot;
+		initialize_sealed_light_snapshot(snapshot);
+		const auto opening = WorldChunkReadState::light_offset(x, y, z);
+		const auto below = WorldChunkReadState::light_offset(x, y - 1, z);
+		const auto lamp_cell = WorldChunkReadState::light_offset(x, y, z + 1);
+		snapshot.blocks[opening] = GAME_VOXEL_AIR_BLOCK;
+		snapshot.blocks[below] = GAME_VOXEL_AIR_BLOCK;
+		snapshot.blocks[lamp_cell] = lamp;
+		snapshot.existing_light[lamp_cell] = voxel_light_pack(0U, emission);
+		if (across_chunk_border)
+		{
+			constexpr int32_t halo = WorldGenerationPipeline::LIGHT_SNAPSHOT_HALO;
+			constexpr int32_t edge = GAME_VOXEL_CHUNK_WIDTH + halo * 2;
+			snapshot.lighting_ring_offsets.assign(edge * edge, UINT32_MAX);
+			snapshot.lighting_ring_offsets[(z + halo) * edge + GAME_VOXEL_CHUNK_WIDTH + halo] = 0U;
+			snapshot.lighting_existing_light.assign(GAME_VOXEL_CHUNK_HEIGHT, 0U);
+			snapshot.lighting_existing_light[y] = voxel_light_pack(15U, 0U);
+			snapshot.east_border[y * GAME_VOXEL_CHUNK_DEPTH + z] = GAME_VOXEL_AIR_BLOCK;
+		}
+		else
+		{
+			for (int32_t height = y; height < GAME_VOXEL_CHUNK_HEIGHT; ++height)
+			{
+				const auto source = WorldChunkReadState::light_offset(x + 1, height, z);
+				snapshot.blocks[source] = GAME_VOXEL_AIR_BLOCK;
+				snapshot.existing_light[source] = voxel_light_pack(15U, 0U);
+			}
+		}
+
+		request.incremental_removal_light = FT_TRUE;
+		request.incremental_light_seeds.push_back({FT_FALSE, FT_TRUE, FT_FALSE,
+			x, y, z, VOXEL_GENERATOR_STONE_BLOCK, GAME_VOXEL_AIR_BLOCK, 0U});
+		request.light_update_config = {1U, 2U, 4U, 100000U};
+		std::unique_ptr<WorldGenerationPipeline::Result> result;
+		for (uint32_t slice = 0U; slice < 32U && result == nullptr; ++slice)
+			result = WorldChunkGenerationWorker::process_remesh(request);
+
+		const uint8_t opening_light = voxel_light_pack(14U, static_cast<uint8_t>(emission - 1U));
+		if (result == nullptr || result->error_code != FT_ERR_SUCCESS
+			|| result->mesh == nullptr || result->incremental_light_samples == nullptr
+			|| (*result->incremental_light_samples)[opening] != opening_light
+			|| (*result->incremental_light_samples)[below] != voxel_light_pack(13U, static_cast<uint8_t>(emission - 2U)))
+			return (ApplicationError::fail("block-edit roofed opening light field", 1));
+		for (std::size_t vertex = 0U; vertex < result->mesh->vertices.size(); ++vertex)
+		{
+			const auto &sample = result->mesh->vertices[vertex];
+			if (sample.face == CHUNK_MESH_FACE_DOWN && sample.coordinate_y == y + 1
+				&& sample.coordinate_x == x && sample.coordinate_z == z)
+			{
+				if (sample.packed_light != opening_light)
+					return (ApplicationError::fail("block-edit roofed opening face light", 1));
+				std::printf("block-edit: roofed opening received sideways light border=%d\n",
+					across_chunk_border ? 1 : 0);
+				return (FT_ERR_SUCCESS);
+			}
+		}
+		return (ApplicationError::fail("block-edit roofed opening missing roof face", 1));
 	}
 
 	static int32_t validate_independent_emitter_removal(uint32_t node_target,
@@ -3618,6 +3785,8 @@ int BlockEditValidator::validate() const
 		|| validate_connected_opening_preview() != FT_ERR_SUCCESS
 		|| validate_isolated_surface_opening(false) != FT_ERR_SUCCESS
 		|| validate_isolated_surface_opening(true) != FT_ERR_SUCCESS
+		|| validate_roofed_side_opening(false) != FT_ERR_SUCCESS
+		|| validate_roofed_side_opening(true) != FT_ERR_SUCCESS
 		|| validate_independent_emitter_removal(2U, true) != FT_ERR_SUCCESS
 		|| validate_independent_emitter_removal(128U, false) != FT_ERR_SUCCESS
 		|| validate_emissive_roof_removal() != FT_ERR_SUCCESS)
@@ -3636,6 +3805,9 @@ int BlockEditValidator::validate() const
 				|| initial_chunk->light_input_version == 0U))
 			return (ApplicationError::fail("block-edit initial light versions", 1));
 	}
+	error_code = validate_item_marker_budget(world);
+	if (error_code != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("block-edit item marker budget", error_code));
 	if (wait_for_edit_baseline(world, edit_x, edit_z) != FT_ERR_SUCCESS)
 	{
 		world.destroy();

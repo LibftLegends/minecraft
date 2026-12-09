@@ -4,6 +4,8 @@
 #include "../../src/world/WorldChunkSnapshotCapture.hpp"
 #include "../../src/world/WorldChunkSnapshotReader.hpp"
 #include "../../src/world/WorldGenerationResultCommitter.hpp"
+#include "../../Libft/Modules/CMA/CMA.hpp"
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -18,10 +20,59 @@ namespace
 	static const int32_t ASYNC_STARTUP_PRIORITY_EDIT_INTERVAL = 8;
 	static const uint64_t ASYNC_WORLDGEN_MAX_UPDATE_US = 100000U;
 
+	static int32_t validate_idle_remesh_maintenance(World &world)
+	{
+		auto &streamer = world.chunk_streamer;
+		ft_size_t allocations_before = 0U;
+		ft_size_t allocations_after = 0U;
+		ft_size_t frees_before = 0U;
+		ft_size_t frees_after = 0U;
+		int32_t result = cma_get_stats(&allocations_before, &frees_before);
+		for (int32_t frame = 0; frame < 64 && result == FT_ERR_SUCCESS; ++frame)
+			result = streamer.update_pending_remeshes();
+		if (result == FT_ERR_SUCCESS)
+			result = cma_get_stats(&allocations_after, &frees_after);
+		if (result != FT_ERR_SUCCESS || allocations_before != allocations_after
+			|| frees_before != frees_after)
+			return (ApplicationError::fail("async-worldgen idle maintenance allocated", 1));
+
+		/* Pretend a capture failed while its worker held the reporting lock.
+		 * Checking an idle frame must leave the report queued for the next frame. */
+		std::atomic<bool> worker_ready{false};
+		std::atomic<bool> release_worker{false};
+		std::thread worker([&]
+		{
+			std::lock_guard<std::mutex> lock(streamer.remesh_capture_mutex_);
+			std::lock_guard<std::mutex> results_lock(streamer.pipeline().results_mutex_);
+			streamer.remesh_capture_failures_[0] = {0, 0, 1U};
+			streamer.remesh_capture_failure_count_ = 1U;
+			worker_ready.store(true);
+			while (!release_worker.load())
+				std::this_thread::yield();
+		});
+		while (!worker_ready.load())
+			std::this_thread::yield();
+		std::unique_ptr<WorldGenerationPipeline::Result> polled;
+		const int32_t poll_result = streamer.pipeline().poll(polled, false, false);
+		result = streamer.update_pending_remeshes();
+		release_worker.store(true);
+		worker.join();
+		if (result != FT_ERR_SUCCESS || poll_result != FT_ERR_THREAD_BUSY
+			|| polled != nullptr || streamer.remesh_capture_failure_count_ != 1U)
+			return (ApplicationError::fail("async-worldgen busy capture maintenance", 1));
+		result = streamer.update_pending_remeshes();
+		if (result != FT_ERR_SUCCESS || streamer.remesh_capture_failure_count_ != 0U)
+			return (ApplicationError::fail("async-worldgen deferred capture failure", 1));
+		std::printf("async-worldgen: idle maintenance allocation-free and busy capture deferred\n");
+		return (FT_ERR_SUCCESS);
+	}
+
 	static int32_t validate_saved_chunk_streaming(World &world)
 	{
 		const int32_t chunk_x = 24;
 		const int32_t chunk_z = -24;
+		const int32_t generated_x = chunk_x + 1;
+		const int32_t override_y = 253;
 		const double x = static_cast<double>(chunk_x * GAME_VOXEL_CHUNK_WIDTH);
 		const double z = static_cast<double>(chunk_z * GAME_VOXEL_CHUNK_DEPTH);
 		uint8_t world_id[32] = {'s', 'a', 'v', 'e', 'd', '-', 's', 't', 'r', 'e', 'a', 'm'};
@@ -66,7 +117,7 @@ namespace
 			if (error == FT_ERR_SUCCESS)
 				error = store.commit_staged_chunk(chunk_x, chunk_z, current);
 			if (error == FT_ERR_SUCCESS
-				&& store.commit_staged_chunk(chunk_x, chunk_z, older)
+				&& store.commit_stream_chunk(chunk_x, chunk_z, older, nullptr, false)
 					!= FT_ERR_ALREADY_EXISTS)
 				error = FT_ERR_INVALID_STATE;
 		}
@@ -88,6 +139,10 @@ namespace
 				|| cancelled->mesh_duration_nanoseconds != 0U)
 				error = FT_ERR_INVALID_STATE;
 		}
+		if (error == FT_ERR_SUCCESS)
+			error = world.set_block_state_override(
+				generated_x * GAME_VOXEL_CHUNK_WIDTH + 3, override_y,
+				chunk_z * GAME_VOXEL_CHUNK_DEPTH + 4, VOXEL_GENERATOR_STONE_BLOCK);
 		if (error == FT_ERR_SUCCESS)
 			error = world.update_around(x, z, 1, WorldCoordinates::MIN_RENDER_DISTANCE);
 		if (error == FT_ERR_SUCCESS && world.find_chunk(chunk_x, chunk_z) != nullptr)
@@ -116,17 +171,43 @@ namespace
 				|| placed_id != VOXEL_GENERATOR_STONE_BLOCK)
 				error = FT_ERR_INVALID_STATE;
 		}
+		/* A fresh streamed chunk with a fluid override must be durable by the
+		 * first frame that sees it. The override must also reach mesh snapshots. */
+		while (error == FT_ERR_SUCCESS && world.find_chunk(generated_x, chunk_z) == nullptr
+			&& std::chrono::steady_clock::now() < deadline)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			error = world.update_around(x, z, 0, WorldCoordinates::MIN_RENDER_DISTANCE);
+		}
+		if (error == FT_ERR_SUCCESS)
+		{
+			const WorldChunk *generated = world.find_chunk(generated_x, chunk_z);
+			game_voxel_chunk durable;
+			uint32_t block = GAME_VOXEL_AIR_BLOCK;
+			error = durable.initialize();
+			if (error == FT_ERR_SUCCESS)
+				error = store.load_chunk(generated_x, chunk_z, durable);
+			if (error == FT_ERR_SUCCESS)
+				error = durable.read_block(3, override_y, 4, &block);
+			if (error == FT_ERR_SUCCESS && (generated == nullptr
+				|| generated->read_state == nullptr
+				|| generated->read_state->voxel_revision != generated->voxel_revision
+				|| generated->read_state->block_at(3, override_y, 4) != block
+				|| block != VOXEL_GENERATOR_STONE_BLOCK))
+				error = FT_ERR_INVALID_STATE;
+		}
 		world.destroy();
 		if (store.is_initialized())
 		{
-			const int32_t cleanup_error = store.remove_chunk(chunk_x, chunk_z);
+			const int32_t saved_cleanup = store.remove_chunk(chunk_x, chunk_z);
+			const int32_t generated_cleanup = store.remove_chunk(generated_x, chunk_z);
 			store.reset();
 			if (error == FT_ERR_SUCCESS)
-				error = cleanup_error;
+				error = saved_cleanup == FT_ERR_SUCCESS ? generated_cleanup : saved_cleanup;
 		}
 		if (error != FT_ERR_SUCCESS)
 			return (ApplicationError::fail("async-worldgen saved chunk streaming", error));
-		std::printf("async-worldgen: staged terrain protected newer data and loaded on worker\n");
+		std::printf("async-worldgen: staged terrain protected newer data and was durable before publication\n");
 		return (FT_ERR_SUCCESS);
 	}
 
@@ -1779,6 +1860,9 @@ int WorldAsyncGenerationValidator::validate() const
 	world_pointer = world_storage.get();
 	expected_pointer = expected_storage.get();
 
+	error_code = validate_idle_remesh_maintenance(*world_pointer);
+	if (error_code != 0)
+		return (error_code);
 	error_code = validate_read_state_edit_storage(*world_pointer);
 	if (error_code != 0)
 		return (error_code);

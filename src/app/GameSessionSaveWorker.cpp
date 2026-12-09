@@ -1,4 +1,7 @@
 #include "GameSessionSaveWorker.hpp"
+#if defined(LIBFT_ENABLE_ANALYTICS)
+# include "../../Libft/Modules/CMA/cma_lock_diagnostics.hpp"
+#endif
 #include "GameSessionPersistence.hpp"
 
 GameSessionSaveWorker::~GameSessionSaveWorker() noexcept
@@ -69,6 +72,9 @@ int32_t GameSessionSaveWorker::collect(bool wait, bool *pending,
 
 void GameSessionSaveWorker::run() noexcept
 {
+#if defined(LIBFT_ENABLE_ANALYTICS)
+	cma_set_lock_diagnostic_thread_name("session-save");
+#endif
 	while (true)
 	{
 		std::string path;

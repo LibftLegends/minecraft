@@ -40,6 +40,24 @@ int32_t WorldGenerationRequestBuilder::deferred_writer(int32_t world_x,
 	return (FT_ERR_SUCCESS);
 }
 
+int32_t WorldGenerationRequestBuilder::initialize_config(
+	WorldGenerationPipeline::Request &request, const voxel_generation_config &config) noexcept
+{
+	std::unique_ptr<voxel_generation_config> owned(new (std::nothrow) voxel_generation_config());
+	if (owned == nullptr || owned->initialize(config) != FT_ERR_SUCCESS)
+		return (FT_ERR_NO_MEMORY);
+	if (config.cross_chunk_block_writer != nullptr)
+	{
+		if (owned->set_cross_chunk_writer(&WorldGenerationRequestBuilder::deferred_writer,
+				&request.deferred_edits) != FT_ERR_SUCCESS)
+			return (FT_ERR_INVALID_OPERATION);
+		if (owned->set_cross_chunk_features_enabled(FT_TRUE) != FT_ERR_SUCCESS)
+			return (FT_ERR_INVALID_OPERATION);
+	}
+	request.config = std::move(owned);
+	return (FT_ERR_SUCCESS);
+}
+
 int32_t WorldGenerationRequestBuilder::build(std::unique_ptr<WorldGenerationPipeline::Request> &request,
 	uint64_t request_id, uint64_t cancellation_epoch, uint64_t world_epoch,
 	uint64_t relevance_epoch, uint32_t generation_revision, int32_t chunk_x,
@@ -48,7 +66,8 @@ int32_t WorldGenerationRequestBuilder::build(std::unique_ptr<WorldGenerationPipe
 	WorldGenerationPipeline::WorldGenerationOperation operation,
 	const WorldGenerationPipeline::WorldChunkSnapshot *source_snapshot,
 	const std::vector<WorldGenerationPipeline::GenerationFeaturePlan>
-		*feature_plans) noexcept
+		*feature_plans,
+	const std::shared_ptr<const voxel_generation_config> &stream_config) noexcept
 {
 	request.reset(new (std::nothrow) WorldGenerationPipeline::Request());
 	if (request == nullptr)
@@ -58,7 +77,8 @@ int32_t WorldGenerationRequestBuilder::build(std::unique_ptr<WorldGenerationPipe
 	request->world_epoch = world_epoch;
 	request->relevance_epoch = relevance_epoch;
 	request->generation_revision = generation_revision;
-	request->configuration_signature = voxel_generation_config_signature(config);
+	request->configuration_signature = voxel_generation_config_signature(
+		stream_config != nullptr ? *stream_config : config);
 	request->stage_mask = stage_mask;
 	request->voxel_revision = 0U;
 	request->light_revision = 0U;
@@ -77,16 +97,12 @@ int32_t WorldGenerationRequestBuilder::build(std::unique_ptr<WorldGenerationPipe
 	request->incremental_local_z = 0;
 	request->incremental_old_block_id = GAME_VOXEL_AIR_BLOCK;
 	request->incremental_new_block_id = GAME_VOXEL_AIR_BLOCK;
-	request->seed = seed == nullptr ? "" : seed;
-	if (request->config.initialize(config) != FT_ERR_SUCCESS)
-		return (FT_ERR_NO_MEMORY);
-	if (config.cross_chunk_block_writer != nullptr)
+	request->stream_config = stream_config;
+	if (stream_config == nullptr)
 	{
-		if (request->config.set_cross_chunk_writer(&WorldGenerationRequestBuilder::deferred_writer,
-				&request->deferred_edits) != FT_ERR_SUCCESS)
-			return (FT_ERR_INVALID_OPERATION);
-		if (request->config.set_cross_chunk_features_enabled(FT_TRUE) != FT_ERR_SUCCESS)
-			return (FT_ERR_INVALID_OPERATION);
+		const int32_t error = initialize_config(*request, config);
+		if (error != FT_ERR_SUCCESS)
+			return (error);
 	}
 	if (source_snapshot != nullptr)
 	{
@@ -111,6 +127,7 @@ int32_t WorldGenerationRequestBuilder::build(std::unique_ptr<WorldGenerationPipe
 	}
 	try
 	{
+		request->seed = seed == nullptr ? "" : seed;
 		if (feature_plans != nullptr)
 			request->feature_plans = *feature_plans;
 	}
@@ -118,7 +135,6 @@ int32_t WorldGenerationRequestBuilder::build(std::unique_ptr<WorldGenerationPipe
 	{
 		return (FT_ERR_NO_MEMORY);
 	}
-	request->deferred_edits.reserve(256U);
 	return (FT_ERR_SUCCESS);
 }
 

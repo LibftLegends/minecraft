@@ -52,7 +52,23 @@ enum class RuntimeAnalyticsScope : uint32_t
     GPU_ITEM_MARKERS = 43U,
     GPU_OVERLAY_TRANSFER = 44U,
     GPU_OVERLAY_DRAW = 45U,
-    COUNT = 46U
+    WORLD_STREAM_LOCK_WAIT = 46U,
+    WORLD_STREAM_REMESH_DISPATCH = 47U,
+    WORLD_STREAM_CANDIDATES = 48U,
+    ITEM_MARKER_QUERY = 49U,
+    ITEM_MARKER_RAYCAST = 50U,
+    GAMEPLAY_CHECKPOINT = 51U,
+    WORLD_SIMULATION = 52U,
+    SIMULATION_CROPS = 53U,
+    SIMULATION_ANIMALS = 54U,
+    SIMULATION_PROJECTILES = 55U,
+    SIMULATION_SPAWNERS = 56U,
+    SIMULATION_FURNACES = 57U,
+    SESSION_SAVE = 58U,
+    WORLD_REMESH_CAPTURE_FAILURES = 59U,
+    WORLD_REMESH_ORPHAN_SCAN = 60U,
+    WORLD_STREAM_PLAN = 61U,
+    COUNT = 62U
 };
 
 class RuntimeAnalytics
@@ -86,6 +102,31 @@ class RuntimeAnalytics
     }
     static int32_t end_scope() noexcept { return (FT_ERR_SUCCESS); }
 #endif
+};
+
+class RuntimeAnalyticsTimer
+{
+  public:
+    explicit RuntimeAnalyticsTimer(RuntimeAnalyticsScope scope) noexcept
+        : active_(RuntimeAnalytics::begin_scope(scope) == FT_ERR_SUCCESS)
+    {
+    }
+
+    ~RuntimeAnalyticsTimer() noexcept { finish(); }
+    RuntimeAnalyticsTimer(const RuntimeAnalyticsTimer &) = delete;
+    RuntimeAnalyticsTimer &operator=(const RuntimeAnalyticsTimer &) = delete;
+
+    void finish() noexcept
+    {
+        if (active_)
+        {
+            active_ = false;
+            (void)RuntimeAnalytics::end_scope();
+        }
+    }
+
+  private:
+    bool active_;
 };
 
 #endif

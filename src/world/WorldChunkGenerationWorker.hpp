@@ -28,7 +28,7 @@ class WorldChunkGenerationWorker
 
   private:
 	static int32_t initialize_chunk_for_generation(WorldGenerationPipeline::Result &result,
-		const WorldGenerationPipeline::Request &request,
+		WorldGenerationPipeline::Request &request,
 		const std::atomic<uint64_t> &stream_epoch) noexcept;
 	static std::unique_ptr<WorldGenerationPipeline::Result> finish_generation_result(std::unique_ptr<WorldGenerationPipeline::Result> result,
 		WorldGenerationPipeline::Request &request) noexcept;

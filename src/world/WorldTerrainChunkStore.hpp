@@ -29,7 +29,7 @@ class WorldTerrainChunkStore
 		game_voxel_chunk &chunk) const noexcept;
 	/* Copies the path for a worker. An empty path means no terrain store. */
 	int32_t capture_stream_path(int32_t chunk_x, int32_t chunk_z,
-		std::string &path_out) const noexcept;
+		std::string &path_out, bool wait_for_store = true) const noexcept;
 	static int32_t load_stream_chunk(const std::string &path,
 		int32_t chunk_x, int32_t chunk_z, game_voxel_chunk &chunk) noexcept;
 	/* Only the publication step installs the canonical file. A discarded
@@ -52,6 +52,11 @@ class WorldTerrainChunkStore
 	};
 	int32_t commit_staged_chunk(int32_t chunk_x, int32_t chunk_z,
 		StagedChunk &staged, bool replace_existing = false) const noexcept;
+	/* A single stream writer reserves only its destination while doing I/O.
+	 * The streamer joins it before resetting the store. */
+	int32_t commit_stream_chunk(int32_t chunk_x, int32_t chunk_z,
+		StagedChunk &staged, const game_voxel_chunk *updated_voxels,
+		bool replace_existing) noexcept;
 	struct PreparedEdit
 	{
 		~PreparedEdit() noexcept;
@@ -88,6 +93,11 @@ class WorldTerrainChunkStore
 	bool initialized_;
 	mutable std::mutex mutex_;
 	std::atomic<PreparedEdit *> reserved_edit_{nullptr};
+	bool stream_write_active_ = false;
+	int32_t stream_write_x_ = 0;
+	int32_t stream_write_z_ = 0;
+	static int32_t commit_staged_file(const std::string &destination,
+		StagedChunk &staged, bool replace_existing) noexcept;
 	bool chunk_is_reserved(int32_t chunk_x, int32_t chunk_z) const noexcept;
 	int32_t commit_staged_chunk_locked(int32_t chunk_x, int32_t chunk_z,
 		StagedChunk &staged, bool replace_existing) const noexcept;

@@ -54,8 +54,6 @@ WorldGenerationPipeline::Result::~Result() noexcept
 {
 	if (this->mesh != nullptr)
 		(void)chunk_mesh_destroy(*this->mesh);
-	if (this->retired_mesh != nullptr)
-		(void)chunk_mesh_destroy(*this->retired_mesh);
 }
 
 WorldGenerationPipeline::WorldGenerationPipeline(const WorldGenerationPipeline &other) noexcept
@@ -222,21 +220,36 @@ int32_t WorldGenerationPipeline::submit_generation(uint64_t request_id,
 	uint32_t stage_mask, WorldGenerationOperation operation,
 	const WorldChunkSnapshot *source_snapshot,
 	const std::vector<GenerationFeaturePlan> *feature_plans,
-	std::string terrain_chunk_path) noexcept
+	std::string terrain_chunk_path,
+	const std::shared_ptr<const voxel_generation_config> &stream_config) noexcept
 {
 	std::unique_ptr<Request> request;
 	int32_t error_code;
+	const bool streaming = operation == WorldGenerationOperation::STREAM;
 
+	if (streaming)
+	{
+		std::unique_lock<std::mutex> lock(this->mutex_, std::try_to_lock);
+		if (!lock.owns_lock())
+			return (FT_ERR_THREAD_BUSY);
+		if (this->initialized_ && !this->stopping_
+			&& this->requests_.size() >= this->maximum_queued_)
+			return (FT_ERR_FULL);
+	}
 	error_code = WorldGenerationRequestBuilder::build(request, request_id,
 			this->pipeline_epoch_.load(), world_epoch, relevance_epoch,
 			generation_revision, chunk_x, chunk_z, seed, config, stage_mask,
-			operation, source_snapshot, feature_plans);
+			operation, source_snapshot, feature_plans, stream_config);
 	if (error_code != FT_ERR_SUCCESS)
 		return (error_code);
-	if (operation == WorldGenerationOperation::STREAM)
+	if (streaming)
 		request->terrain_chunk_path = std::move(terrain_chunk_path);
 	{
-		std::lock_guard<std::mutex> lock(this->mutex_);
+		std::unique_lock<std::mutex> lock(this->mutex_, std::defer_lock);
+		if (!streaming)
+			lock.lock();
+		else if (!lock.try_lock())
+			return (FT_ERR_THREAD_BUSY);
 
 		if (!this->initialized_ || this->stopping_)
 		{
@@ -441,10 +454,14 @@ int32_t WorldGenerationPipeline::submit_remesh(uint64_t request_id,
 }
 
 int32_t WorldGenerationPipeline::poll(std::unique_ptr<Result> &result,
-	bool remesh_only) noexcept
+	bool remesh_only, bool wait_for_results) noexcept
 {
 	result.reset();
-	std::lock_guard<std::mutex> lock(this->results_mutex_);
+	std::unique_lock<std::mutex> lock(this->results_mutex_, std::defer_lock);
+	if (wait_for_results)
+		lock.lock();
+	else if (!lock.try_lock())
+		return (FT_ERR_THREAD_BUSY);
 
 	/* A generation result can be large and numerous during startup.  Always
 	 * commit an interactive remesh first, then another remesh, so a ready edit
@@ -575,11 +592,15 @@ std::size_t WorldGenerationPipeline::remesh_in_flight_count() const noexcept
 	return (this->remesh_in_flight_.load());
 }
 
-bool WorldGenerationPipeline::has_request_or_result(uint64_t request_id)
-	const noexcept
+bool WorldGenerationPipeline::has_request_or_result(uint64_t request_id,
+	bool wait_for_queues) const noexcept
 {
 	{
-		std::lock_guard<std::mutex> lock(this->mutex_);
+		std::unique_lock<std::mutex> lock(this->mutex_, std::defer_lock);
+		if (wait_for_queues)
+			lock.lock();
+		else if (!lock.try_lock())
+			return (true);
 		for (std::size_t index = 0U; index < this->active_request_id_count_; ++index)
 			if (this->active_request_ids_[index] == request_id)
 				return (true);
@@ -590,7 +611,11 @@ bool WorldGenerationPipeline::has_request_or_result(uint64_t request_id)
 		}
 	}
 	{
-		std::lock_guard<std::mutex> lock(this->results_mutex_);
+		std::unique_lock<std::mutex> lock(this->results_mutex_, std::defer_lock);
+		if (wait_for_queues)
+			lock.lock();
+		else if (!lock.try_lock())
+			return (true);
 		for (const std::unique_ptr<Result> &result : this->results_)
 		{
 			if (result != nullptr && result->request_id == request_id)
@@ -604,7 +629,9 @@ bool WorldGenerationPipeline::has_remesh_for_chunk(int32_t chunk_x,
 	int32_t chunk_z) const noexcept
 {
 	{
-		std::lock_guard<std::mutex> lock(this->mutex_);
+		std::unique_lock<std::mutex> lock(this->mutex_, std::try_to_lock);
+		if (!lock.owns_lock())
+			return (true);
 		for (std::size_t index = 0U; index < this->active_request_id_count_; ++index)
 			if (this->active_request_chunk_x_[index] == chunk_x
 				&& this->active_request_chunk_z_[index] == chunk_z)
@@ -616,7 +643,9 @@ bool WorldGenerationPipeline::has_remesh_for_chunk(int32_t chunk_x,
 				return (true);
 	}
 	{
-		std::lock_guard<std::mutex> lock(this->results_mutex_);
+		std::unique_lock<std::mutex> lock(this->results_mutex_, std::try_to_lock);
+		if (!lock.owns_lock())
+			return (true);
 		for (const std::unique_ptr<Result> &result : this->results_)
 			if (result != nullptr
 				&& result->operation == WorldGenerationOperation::REMESH

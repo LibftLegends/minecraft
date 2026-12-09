@@ -4,6 +4,7 @@
 
 # include "../../Libft/Modules/Analytics/analytics.hpp"
 # include "../../Libft/Modules/Basic/class_nullptr.hpp"
+# include "../../Libft/Modules/CMA/cma_lock_diagnostics.hpp"
 # include <cstdio>
 # include <filesystem>
 
@@ -16,6 +17,31 @@ namespace
     uint64_t g_frame_number = 0U;
     ft_bool g_initialised = FT_FALSE;
     ft_bool g_world_initialised = FT_FALSE;
+    std::FILE *g_allocator_log = nullptr;
+
+    void export_allocator_diagnostics() noexcept
+    {
+        if (g_allocator_log == nullptr)
+            return ;
+        cma_lock_diagnostic samples[128];
+        const ft_size_t count = cma_drain_lock_diagnostics(samples, 128U);
+        for (ft_size_t index = 0U; index < count; ++index)
+        {
+            const auto &sample = samples[index];
+            std::fprintf(g_allocator_log,
+                "{\"timestamp_ns\":" FT_UINT64_DECIMAL_FORMAT
+                ",\"wait_ns\":" FT_UINT64_DECIMAL_FORMAT
+                ",\"owner_hold_ns\":" FT_UINT64_DECIMAL_FORMAT
+                ",\"waiting_thread\":" FT_UINT64_DECIMAL_FORMAT
+                ",\"owner_thread\":" FT_UINT64_DECIMAL_FORMAT
+                ",\"waiting_name\":\"%s\",\"owner_name\":\"%s\"}\n",
+                sample.timestamp_nanoseconds, sample.wait_nanoseconds,
+                sample.owner_hold_nanoseconds, static_cast<uint64_t>(sample.waiting_thread),
+                static_cast<uint64_t>(sample.owner_thread), sample.waiting_name,
+                sample.owner_name);
+        }
+        std::fflush(g_allocator_log);
+    }
 
     const char *analytics_region_name(uint32_t region_id) noexcept
     {
@@ -38,7 +64,14 @@ namespace
             "ground_item_pickup", "session_encode_validation",
             "session_encode_character", "session_encode_ground_items",
             "session_encode_recipe_journal", "gpu_item_markers",
-            "gpu_overlay_transfer", "gpu_overlay_draw"};
+            "gpu_overlay_transfer", "gpu_overlay_draw",
+            "world_stream_lock_wait", "world_stream_remesh_dispatch",
+            "world_stream_candidates", "item_marker_query",
+            "item_marker_raycast", "gameplay_checkpoint", "world_simulation",
+            "simulation_crops", "simulation_animals", "simulation_projectiles",
+            "simulation_spawners", "simulation_furnaces", "session_save",
+            "world_remesh_capture_failures", "world_remesh_orphan_scan",
+            "world_stream_plan"};
         static_assert(sizeof(names) / sizeof(names[0])
             == ANALYTICS_REGION_COUNT, "analytics region table mismatch");
 
@@ -48,13 +81,11 @@ namespace
     }
 
     int32_t register_regions(analytics_session &session,
-        uint32_t *region_ids) noexcept
+        uint32_t *region_ids, uint32_t index, uint32_t end) noexcept
     {
-        uint32_t index;
         int32_t error_code;
 
-        index = 0U;
-        while (index < ANALYTICS_REGION_COUNT)
+        while (index < end)
         {
             error_code = session.register_region(analytics_region_name(index),
                 "minecraft", &region_ids[index]);
@@ -94,20 +125,31 @@ int32_t RuntimeAnalytics::initialize(ft_bool start_exporter,
         configuration.slow_frame_export_threshold_nanoseconds = 40000000U;
     configuration.start_exporter = start_exporter;
     error_code = g_session.initialize(configuration);
+    /* Keep previously exported Minecraft and Libft region IDs stable. */
+    constexpr uint32_t legacy_region_count =
+        static_cast<uint32_t>(RuntimeAnalyticsScope::WORLD_STREAM_LOCK_WAIT);
     if (error_code == FT_ERR_SUCCESS)
-        error_code = register_regions(g_session, g_region_ids);
+        error_code = register_regions(g_session, g_region_ids, 0U, legacy_region_count);
     if (error_code == FT_ERR_SUCCESS)
         error_code = analytics_runtime_register_regions(&g_session);
+    const bool runtime_registered = error_code == FT_ERR_SUCCESS;
+    if (error_code == FT_ERR_SUCCESS)
+        error_code = register_regions(g_session, g_region_ids, legacy_region_count,
+            ANALYTICS_REGION_COUNT);
     if (error_code == FT_ERR_SUCCESS)
         error_code = analytics_runtime_set_sample_rate(16U);
     if (error_code != FT_ERR_SUCCESS)
     {
-        int32_t destroy_error;
-
-        destroy_error = g_session.destroy();
-        if (error_code == FT_ERR_SUCCESS && destroy_error != FT_ERR_SUCCESS)
-            error_code = destroy_error;
+        if (runtime_registered)
+            (void)analytics_runtime_shutdown();
+        (void)g_session.destroy();
         return (error_code);
+    }
+    g_allocator_log = std::fopen("build_logs/minecraft_cma_contention.jsonl", "w");
+    if (g_allocator_log != nullptr)
+    {
+        cma_set_lock_diagnostic_thread_name("gameplay");
+        cma_set_lock_diagnostics(FT_TRUE);
     }
     g_frame_number = 0U;
     g_world_initialised = FT_FALSE;
@@ -135,7 +177,10 @@ int32_t RuntimeAnalytics::end_world_session() noexcept
         return (FT_ERR_SUCCESS);
     error_code = g_session.set_world_active(FT_FALSE);
     if (error_code == FT_ERR_SUCCESS)
+    {
         g_world_initialised = FT_FALSE;
+        export_allocator_diagnostics();
+    }
     return (error_code);
 }
 
@@ -147,7 +192,14 @@ int32_t RuntimeAnalytics::shutdown() noexcept
 
     if (g_initialised == FT_FALSE)
         return (FT_ERR_SUCCESS);
+    cma_set_lock_diagnostics(FT_FALSE);
     world_error = RuntimeAnalytics::end_world_session();
+    if (g_allocator_log != nullptr)
+    {
+        export_allocator_diagnostics();
+        (void)std::fclose(g_allocator_log);
+        g_allocator_log = nullptr;
+    }
     runtime_error = analytics_runtime_shutdown();
     error_code = g_session.destroy();
     if (error_code == FT_ERR_SUCCESS && world_error != FT_ERR_SUCCESS)

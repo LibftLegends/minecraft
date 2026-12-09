@@ -277,9 +277,10 @@ class WorldGenerationPipeline
 		int32_t						error_code;
 		std::unique_ptr<WorldChunk> chunk;
 		bool loaded_from_terrain_store = false;
+		bool stream_terrain_saved = false;
+		bool stream_fluid_changed = false;
 		WorldTerrainChunkStore::StagedChunk staged_terrain_chunk;
 		std::unique_ptr<chunk_mesh> mesh;
-		std::unique_ptr<chunk_mesh> retired_mesh;
 		std::unique_ptr<voxel_light_chunk> light;
 		std::vector<IncrementalLightDelta> incremental_light_deltas;
 		/* A completed nonempty patch updates this worker-owned copy for snapshot
@@ -325,7 +326,8 @@ class WorldGenerationPipeline
 		int32_t						chunk_z;
 		WorldGenerationOperation	operation;
 		std::string seed;
-		voxel_generation_config	config;
+		std::unique_ptr<voxel_generation_config> config;
+		std::shared_ptr<const voxel_generation_config> stream_config;
 		voxel_light_update_config	light_update_config;
 		std::unique_ptr<voxel_light_build_operation> remesh_light_operation;
 		std::unique_ptr<voxel_light_chunk> remesh_light;
@@ -395,7 +397,8 @@ class WorldGenerationPipeline
 		WorldGenerationOperation operation,
 		const WorldChunkSnapshot *source_snapshot = nullptr,
 		const std::vector<GenerationFeaturePlan> *feature_plans = nullptr,
-		std::string terrain_chunk_path = {}) noexcept;
+		std::string terrain_chunk_path = {},
+		const std::shared_ptr<const voxel_generation_config> &stream_config = {}) noexcept;
 	int32_t submit_remesh(uint64_t request_id, uint64_t world_epoch,
 		uint64_t relevance_epoch, uint32_t generation_revision, int32_t chunk_x,
 		int32_t chunk_z, uint64_t voxel_revision, uint64_t light_revision,
@@ -414,7 +417,8 @@ class WorldGenerationPipeline
 		const std::shared_ptr<std::atomic<uint64_t>> &cancellation_token =
 			std::shared_ptr<std::atomic<uint64_t>>(),
 		uint64_t cancellation_token_value = 0U) noexcept;
-	int32_t poll(std::unique_ptr<Result> &result, bool remesh_only = false) noexcept;
+	int32_t poll(std::unique_ptr<Result> &result, bool remesh_only = false,
+		bool wait_for_results = true) noexcept;
 	void retire_result(std::unique_ptr<Result> result) noexcept;
 	int32_t retire_chunk(std::unique_ptr<WorldChunk> chunk) noexcept;
 	int32_t capture_snapshot(const WorldChunk &target, const WorldChunk *west,
@@ -429,7 +433,8 @@ class WorldGenerationPipeline
 	std::size_t active_count() const noexcept;
 	std::size_t active_generation_count() const noexcept;
 	std::size_t remesh_in_flight_count() const noexcept;
-	bool has_request_or_result(uint64_t request_id) const noexcept;
+	/* Nonblocking probes conservatively report ownership if either queue is busy. */
+	bool has_request_or_result(uint64_t request_id, bool wait_for_queues = true) const noexcept;
 	bool has_remesh_for_chunk(int32_t chunk_x, int32_t chunk_z) const noexcept;
 	void release_remesh_slot() noexcept;
 	uint64_t oldest_completed_result_age_nanoseconds() const noexcept;

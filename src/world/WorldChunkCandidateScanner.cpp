@@ -51,7 +51,7 @@ void WorldChunkCandidateScanner::prepare_stream_candidates(WorldChunkStreamer &s
 	 * permanently stale. */
 	streamer.remesh_capture_relevance_epoch_.store(
 		streamer.stream_relevance_epoch_);
-	streamer.generation_revision_ += 1U;
+	streamer.bump_generation_revision();
 	streamer.stream_candidates_.clear();
 	streamer.stream_candidate_cursor_ = 0U;
 	streamer.stream_candidate_lookup_.clear();

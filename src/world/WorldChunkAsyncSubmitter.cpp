@@ -1,5 +1,7 @@
 #include "../../src/world/WorldChunkAsyncSubmitter.hpp"
+#include "../../src/diagnostics/RuntimeAnalytics.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <iterator>
 
@@ -15,8 +17,9 @@ namespace
 		for (const WorldChunkStreamer::StreamCandidate &candidate
 			: streamer.stream_candidates_)
 		{
-			if (candidate.dist_sq <= radius_squared
-				&& candidate.state != WorldChunkStreamer::CANDIDATE_READY)
+			if (candidate.dist_sq > radius_squared)
+				break ;
+			if (candidate.state != WorldChunkStreamer::CANDIDATE_READY)
 				return (false);
 		}
 		return (true);
@@ -98,10 +101,26 @@ bool WorldChunkAsyncSubmitter::submit_async_candidate(WorldChunkStreamer &stream
 
 	request_id = streamer.next_request_id_++;
 	error_code = streamer.world_.terrain_chunk_store().capture_stream_path(
-		chunk_x, chunk_z, terrain_chunk_path);
+		chunk_x, chunk_z, terrain_chunk_path, false);
+	if (error_code == FT_ERR_THREAD_BUSY)
+		return (true);
 	if (error_code == FT_ERR_SUCCESS)
 		error_code = streamer.world_.revision_manager.copy_completed_chunk_feature_plans(
 			chunk_x, chunk_z, completed_feature_plans);
+	if (error_code == FT_ERR_SUCCESS && streamer.stream_generation_config_ == nullptr)
+	{
+		try
+		{
+			auto config = std::make_shared<voxel_generation_config>();
+			error_code = config->initialize(streamer.world_.voxel_context.config());
+			if (error_code == FT_ERR_SUCCESS)
+				streamer.stream_generation_config_ = std::move(config);
+		}
+		catch (...)
+		{
+			error_code = FT_ERR_NO_MEMORY;
+		}
+	}
 	if (error_code != FT_ERR_SUCCESS)
 	{
 		candidate.state = WorldChunkStreamer::CANDIDATE_FAILED_RETRYABLE;
@@ -112,12 +131,13 @@ bool WorldChunkAsyncSubmitter::submit_async_candidate(WorldChunkStreamer &stream
 	error_code = streamer.generation_pipeline_.submit_generation(request_id,
 			streamer.world_epoch_, streamer.stream_relevance_epoch_,
 			streamer.generation_revision_, chunk_x, chunk_z,
-			streamer.world_.seed, streamer.world_.voxel_context.config(),
+			streamer.world_.seed, *streamer.stream_generation_config_,
 			VOXEL_STAGE_BASE_TERRAIN | VOXEL_STAGE_CAVES | VOXEL_STAGE_FLUIDS | VOXEL_STAGE_DECORATION | VOXEL_STAGE_STRUCTURES | VOXEL_STAGE_ORES,
 			WorldGenerationPipeline::WorldGenerationOperation::STREAM,
 		nullptr, completed_feature_plans.empty()
-			? nullptr : &completed_feature_plans, std::move(terrain_chunk_path));
-	if (error_code == FT_ERR_FULL)
+			? nullptr : &completed_feature_plans, std::move(terrain_chunk_path),
+		streamer.stream_generation_config_);
+	if (error_code == FT_ERR_FULL || error_code == FT_ERR_THREAD_BUSY)
 		return (true);
 	if (error_code != FT_ERR_SUCCESS)
 	{
@@ -165,7 +185,7 @@ bool WorldChunkAsyncSubmitter::process_async_candidate(WorldChunkStreamer &strea
 }
 
 int32_t WorldChunkAsyncSubmitter::submit_dirty_remeshes(
-	WorldChunkStreamer &streamer) noexcept
+	WorldChunkStreamer &streamer, std::chrono::steady_clock::time_point deadline) noexcept
 {
 	int32_t dirty_index;
 	int32_t scanned_count;
@@ -188,6 +208,8 @@ int32_t WorldChunkAsyncSubmitter::submit_dirty_remeshes(
 		scan_budget = static_cast<int32_t>(light_config.min_nodes_per_frame);
 	if (scan_budget > static_cast<int32_t>(light_config.max_nodes_per_frame))
 		scan_budget = static_cast<int32_t>(light_config.max_nodes_per_frame);
+	constexpr int32_t max_remesh_checks = 64;
+	scan_budget = std::min(scan_budget, max_remesh_checks);
 	queue_budget = static_cast<int32_t>(light_config.max_nodes_per_frame);
 	if (queue_budget > 1)
 		queue_budget = 1;
@@ -242,7 +264,8 @@ int32_t WorldChunkAsyncSubmitter::submit_dirty_remeshes(
 		{
 			WorldChunk *ready = nullptr;
 			for (auto entry = streamer.priority_remeshes_.begin();
-				entry != streamer.priority_remeshes_.end() && inspected < scan_budget;)
+				entry != streamer.priority_remeshes_.end() && inspected < scan_budget
+					&& (inspected == 0 || std::chrono::steady_clock::now() < deadline);)
 			{
 				WorldChunk *chunk = streamer.world_.find_chunk_mutable(
 					entry->chunk_x, entry->chunk_z);
@@ -301,7 +324,8 @@ int32_t WorldChunkAsyncSubmitter::submit_dirty_remeshes(
 		priority_center_z = streamer.remesh_priority_anchor_z_;
 	}
 	while (scanned_count < scan_budget
-		&& scanned_count < streamer.world_.chunk_count)
+		&& scanned_count < streamer.world_.chunk_count
+		&& (scanned_count == 0 || std::chrono::steady_clock::now() < deadline))
 	{
 		const WorldChunk &candidate = streamer.world_.chunks[dirty_index];
 		const int32_t candidate_dx = candidate.chunk_x
@@ -352,13 +376,19 @@ int32_t WorldChunkAsyncSubmitter::stream_chunks_async(WorldChunkStreamer &stream
 	int32_t submitted;
 	int32_t scanned;
 	int32_t candidate_count;
+	constexpr int32_t max_candidate_checks = 64;
+	const auto deadline = std::chrono::steady_clock::now()
+		+ std::chrono::microseconds(1000);
 
 	(void)generated;
 	(void)stream_radius;
 	/* Dirty edit/remesh work has priority over streaming new chunks.  This
 	 * submits the edited geometry and its bounded lighting work before the
 	 * candidate scanner can consume the frame's worker capacity. */
-	error_code = WorldChunkAsyncSubmitter::submit_dirty_remeshes(streamer);
+	{
+		RuntimeAnalyticsTimer timing(RuntimeAnalyticsScope::WORLD_STREAM_REMESH_DISPATCH);
+		error_code = WorldChunkAsyncSubmitter::submit_dirty_remeshes(streamer, deadline);
+	}
 	if (error_code != FT_ERR_SUCCESS)
 		return (error_code);
 	/* Do not stop world streaming merely because an interactive remesh is
@@ -367,18 +397,31 @@ int32_t WorldChunkAsyncSubmitter::stream_chunks_async(WorldChunkStreamer &stream
 	 * Returning here globally stranded every still-absent candidate whenever a
 	 * background remesh was promoted, leaving the world with no active or
 	 * pending generation work. */
+	RuntimeAnalyticsTimer timing(RuntimeAnalyticsScope::WORLD_STREAM_CANDIDATES);
+	/* A zero generation credit leaves this frame to edits. Candidate retry
+	 * delays are counted in visits, so the cursor must resume where it stops. */
+	if (budget <= 0)
+		return (FT_ERR_SUCCESS);
 	submitted = 0;
 	scanned = 0;
 	candidate_count = static_cast<int32_t>(streamer.stream_candidates_.size());
-	while (scanned < candidate_count)
+	while (scanned < std::min(candidate_count, max_candidate_checks)
+		&& (scanned == 0 || std::chrono::steady_clock::now() < deadline))
 	{
 		WorldChunkStreamer::StreamCandidate &candidate = streamer.stream_candidates_[streamer.stream_candidate_cursor_];
+		const int32_t submitted_before = submitted;
+		const bool stop = WorldChunkAsyncSubmitter::process_async_candidate(
+			streamer, candidate, &submitted, budget);
 
+		/* A busy or full queue leaves this candidate at the front for the
+		 * next frame. Skipping it here can strand the nearest missing chunk
+		 * behind a full sweep of low-priority terrain. */
+		if (stop && submitted == submitted_before)
+			break ;
 		streamer.stream_candidate_cursor_ = (streamer.stream_candidate_cursor_
 				+ 1U) % streamer.stream_candidates_.size();
 		scanned += 1;
-		if (WorldChunkAsyncSubmitter::process_async_candidate(streamer,
-				candidate, &submitted, budget))
+		if (stop)
 			break ;
 	}
 	return (FT_ERR_SUCCESS);

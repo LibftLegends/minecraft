@@ -2,6 +2,7 @@
 # define WORLD_ITEM_STORE_HPP
 
 # include "../../Libft/Modules/Game/game_inventory.hpp"
+# include <array>
 # include <cstddef>
 # include <cstdint>
 # include <deque>
@@ -62,6 +63,17 @@ struct WorldItemRenderPosition
 	double z;
 };
 
+struct WorldItemRenderQuery
+{
+	static constexpr std::size_t CAPACITY = 256U;
+	std::array<WorldItemRenderPosition, CAPACITY> positions;
+	std::size_t count = 0U;
+	uint64_t revision = 0U;
+	double x = 0.0;
+	double y = 0.0;
+	double z = 0.0;
+};
+
 class WorldItemStore
 {
   public:
@@ -99,7 +111,12 @@ class WorldItemStore
 	int32_t query_renderable(double x, double y, double z, double radius,
 		std::vector<WorldItemSnapshot> *snapshots_out) const noexcept;
 	int32_t query_render_positions(double x, double y, double z, double radius,
-		std::vector<WorldItemRenderPosition> *positions_out) const noexcept;
+		std::vector<WorldItemRenderPosition> *positions_out,
+		bool wait_for_store = true) const noexcept;
+	/* Caches positions within 32.5 blocks so a renderer can move half a block
+	 * before refreshing its 32-block view. On failure the buffer is kept. */
+	int32_t refresh_render_positions(double x, double y, double z,
+		WorldItemRenderQuery &query) const noexcept;
 	int32_t serialize(std::vector<uint8_t> &bytes_out) const noexcept;
 	/* Atomically replace this initialized store with a fully decoded staged
 	 * store. The staged store receives the previous contents. */
@@ -141,7 +158,7 @@ class WorldItemStore
 	};
 
 	static const std::size_t PICKUP_CACHE_LIMIT = 4096U;
-	static const std::size_t MAX_QUERY_RESULTS = 256U;
+	static const std::size_t MAX_QUERY_RESULTS = WorldItemRenderQuery::CAPACITY;
 	static const std::size_t MAX_QUERY_SCAN = 1024U;
 	static const double MAX_QUERY_RADIUS;
 	static const double MAX_PICKUP_REACH;
@@ -158,9 +175,13 @@ class WorldItemStore
 		const WorldEntityStore *entities, const std::vector<uint64_t> &additional_instance_ids,
 		const MinecraftItemCatalog *catalog) const noexcept;
 	template<typename Snapshot>
+	int32_t query_snapshots(double x, double y, double z, double radius,
+		uint64_t actor_id, uint64_t server_tick, bool respect_owner_lock,
+		std::vector<Snapshot> *snapshots_out, bool wait_for_store = true) const noexcept;
+	template<typename Snapshot, typename Append>
 	int32_t query_internal(double x, double y, double z, double radius,
 		uint64_t actor_id, uint64_t server_tick, bool respect_owner_lock,
-		std::vector<Snapshot> *snapshots_out) const noexcept;
+		Append &&append, bool wait_for_store, uint64_t *revision = nullptr) const noexcept;
 
 	static uint64_t chunk_key(int32_t chunk_x, int32_t chunk_z) noexcept;
 	static int32_t world_coordinate_to_chunk(double coordinate,

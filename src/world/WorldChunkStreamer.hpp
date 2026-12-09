@@ -82,6 +82,8 @@ class WorldChunkStreamer
 
 	World &world_;
 	std::vector<StreamCandidate> stream_candidates_;
+	/* Immutable generator settings shared by queued and running stream jobs. */
+	std::shared_ptr<const voxel_generation_config> stream_generation_config_;
 	std::vector<int32_t> stream_candidate_lookup_;
 	int32_t					stream_candidates_radius_ = -1;
 	std::size_t stream_candidate_cursor_ = 0U;
@@ -204,10 +206,10 @@ class WorldChunkStreamer
 		int32_t chunk_x;
 		int32_t chunk_z;
 		uint64_t request_id;
-		int32_t error_code;
 	};
 	std::deque<RemeshCaptureTask> remesh_capture_tasks_;
-	std::deque<RemeshCaptureFailure> remesh_capture_failures_;
+	std::array<RemeshCaptureFailure, 16U> remesh_capture_failures_;
+	std::size_t remesh_capture_failure_count_ = 0U;
 	std::mutex remesh_capture_mutex_;
 	std::condition_variable remesh_capture_condition_;
 	std::thread remesh_capture_thread_;
@@ -218,6 +220,22 @@ class WorldChunkStreamer
 	uint64_t remesh_capture_processing_request_id_ = 0U;
 	std::atomic<std::size_t> remesh_capture_in_flight_ = 0U;
 	std::atomic<uint64_t> remesh_capture_relevance_epoch_ = 1U;
+
+	std::mutex stream_save_mutex_;
+	std::condition_variable stream_save_condition_;
+	std::thread stream_save_thread_;
+	std::unique_ptr<WorldGenerationPipeline::Result> stream_save_pending_;
+	std::unique_ptr<WorldGenerationPipeline::Result> stream_save_completed_;
+	bool stream_save_active_ = false;
+	bool stream_save_stopping_ = false;
+	std::atomic<uint32_t> stream_save_generation_revision_ = 1U;
+
+	int32_t start_stream_save_worker() noexcept;
+	void stop_stream_save_worker() noexcept;
+	void run_stream_save_worker(WorldTerrainChunkStore &store) noexcept;
+	int32_t enqueue_stream_save(std::unique_ptr<WorldGenerationPipeline::Result> &result) noexcept;
+	bool stream_save_busy() noexcept;
+	std::unique_ptr<WorldGenerationPipeline::Result> poll_stream_save() noexcept;
 
 	WorldChunkStreamer(World &world);
 	WorldChunkStreamer(const WorldChunkStreamer &other);
@@ -300,6 +318,7 @@ class WorldChunkStreamer
 
   private:
 	int32_t					generation_credit_ = 0;
+	int32_t orphan_remesh_scan_cursor_ = 0;
 
 	void handle_recenter() noexcept;
 	int32_t start_remesh_capture_worker() noexcept;

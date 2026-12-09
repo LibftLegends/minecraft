@@ -118,6 +118,11 @@ namespace
 	}
 }
 
+static bool is_projectile(const EntityState &state) noexcept
+{
+	return (state.type == static_cast<uint32_t>(EntityState::Kind::PROJECTILE));
+}
+
 WorldEntityStore::WorldEntityStore() noexcept
 	: mutex_(), entities_(), next_entity_id_(1U), initialized_(false)
 {
@@ -130,6 +135,7 @@ int32_t WorldEntityStore::initialize() noexcept
 		return (FT_ERR_ALREADY_INITIALISED);
 	this->entities_.clear();
 	this->next_entity_id_ = 1U;
+	this->projectile_count_ = 0U;
 	this->initialized_ = true;
 	return (FT_ERR_SUCCESS);
 }
@@ -139,6 +145,7 @@ int32_t WorldEntityStore::destroy() noexcept
 	std::lock_guard<std::mutex> lock(this->mutex_);
 	this->entities_.clear();
 	this->next_entity_id_ = 1U;
+	this->projectile_count_ = 0U;
 	this->initialized_ = false;
 	return (FT_ERR_SUCCESS);
 }
@@ -200,6 +207,7 @@ int32_t WorldEntityStore::spawn(const EntityState &state,
 	{
 		return (FT_ERR_NO_MEMORY);
 	}
+	this->projectile_count_ += is_projectile(staged);
 	++this->next_entity_id_;
 	*entity_id_out = entity_id;
 	return (FT_ERR_SUCCESS);
@@ -308,6 +316,8 @@ int32_t WorldEntityStore::spawn_batch(
 			this->entities_.erase(staged_ids[rollback]);
 		return (FT_ERR_NO_MEMORY);
 	}
+	for (const EntityState &state : states)
+		this->projectile_count_ += is_projectile(state);
 	this->next_entity_id_ += static_cast<uint32_t>(states.size());
 	ids_out.swap(staged_ids);
 	return (FT_ERR_SUCCESS);
@@ -335,6 +345,8 @@ int32_t WorldEntityStore::update(uint32_t entity_id,
 		return (FT_ERR_INVALID_ARGUMENT);
 	if (entry->second.revision == UINT64_MAX)
 		return (FT_ERR_OUT_OF_RANGE);
+	this->projectile_count_ -= is_projectile(entry->second.state);
+	this->projectile_count_ += is_projectile(state);
 	entry->second.state = state;
 	++entry->second.revision;
 	*new_revision_out = entry->second.revision;
@@ -415,6 +427,8 @@ int32_t WorldEntityStore::rollback_update(
 	if (entry->second.revision != expected_current_revision
 		|| entry->second.item_instance_id != prior_snapshot.item_instance_id)
 		return (FT_ERR_INVALID_STATE);
+	this->projectile_count_ -= is_projectile(entry->second.state);
+	this->projectile_count_ += is_projectile(prior_snapshot.state);
 	entry->second.state = prior_snapshot.state;
 	entry->second.revision = prior_snapshot.revision;
 	entry->second.owner_actor_id = prior_snapshot.owner_actor_id;
@@ -434,6 +448,7 @@ int32_t WorldEntityStore::despawn(uint32_t entity_id,
 		return (FT_ERR_NOT_FOUND);
 	if (entry->second.revision != expected_revision)
 		return (FT_ERR_INVALID_STATE);
+	this->projectile_count_ -= is_projectile(entry->second.state);
 	this->entities_.erase(entry);
 	return (FT_ERR_SUCCESS);
 }
@@ -518,6 +533,36 @@ int32_t WorldEntityStore::snapshot(
 	return (FT_ERR_SUCCESS);
 }
 
+int32_t WorldEntityStore::snapshot_projectiles(std::size_t maximum_results,
+	std::vector<WorldEntitySnapshot> &snapshots_out) const noexcept
+{
+	std::vector<WorldEntitySnapshot> staged;
+	std::lock_guard<std::mutex> lock(this->mutex_);
+	if (!this->initialized_)
+		return (FT_ERR_NOT_INITIALISED);
+	if (this->projectile_count_ > maximum_results)
+		return (FT_ERR_FULL);
+	if (this->projectile_count_ != 0U)
+	{
+		try
+		{
+			staged.reserve(this->projectile_count_);
+			for (const auto &entry : this->entities_)
+			{
+				if (is_projectile(entry.second.state))
+					staged.push_back({entry.second.state, entry.second.revision,
+						entry.second.item_instance_id, entry.second.owner_actor_id});
+			}
+		}
+		catch (const std::bad_alloc &)
+		{
+			return (FT_ERR_NO_MEMORY);
+		}
+	}
+	snapshots_out.swap(staged);
+	return (FT_ERR_SUCCESS);
+}
+
 int32_t WorldEntityStore::serialize(
 	std::vector<uint8_t> &bytes_out) const noexcept
 {
@@ -572,6 +617,7 @@ int32_t WorldEntityStore::deserialize(const uint8_t *bytes,
 	uint32_t next_entity_id;
 	uint32_t entity_count;
 	uint32_t maximum_id = 0U;
+	std::size_t projectile_count = 0U;
 	std::size_t expected_size;
 	uint32_t snapshot_version;
 	std::size_t record_size;
@@ -649,6 +695,7 @@ int32_t WorldEntityStore::deserialize(const uint8_t *bytes,
 					item_instance_id, owner_actor_id}).second)
 				return (FT_ERR_INVALID_ARGUMENT);
 			maximum_id = state.id;
+			projectile_count += is_projectile(state);
 		}
 	}
 	catch (const std::bad_alloc &)
@@ -661,6 +708,7 @@ int32_t WorldEntityStore::deserialize(const uint8_t *bytes,
 	if (!this->initialized_)
 		return (FT_ERR_NOT_INITIALISED);
 	this->entities_.swap(staged);
+	this->projectile_count_ = projectile_count;
 	this->next_entity_id_ = next_entity_id;
 	return (FT_ERR_SUCCESS);
 }

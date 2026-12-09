@@ -134,6 +134,11 @@ void GpuOverlayRenderer::upload_overlay(const uint32_t *pixels, int w, int h)
 {
 	if (!pixels || w <= 0 || h <= 0)
 		return ;
+	if (_overlay_tex != 0 && _overlay_w == w && _overlay_h == h)
+	{
+		this->update_overlay_pixels(pixels, w, 0, 0, w, h);
+		return ;
+	}
 	pixels_to_rgba(pixels, w, h, w, _overlay_rgba, true);
 	upload_texture(_overlay_tex, _overlay_w, _overlay_h, _overlay_rgba.data(),
 		w, h);
@@ -151,11 +156,46 @@ void GpuOverlayRenderer::upload_overlay_region(const uint32_t *pixels, int w,
 		upload_overlay(pixels, w, h);
 		return ;
 	}
-	pixels_to_rgba(pixels + static_cast<size_t>(y) * w + x,
-		region_width, region_height, w, _overlay_rgba, true);
+	this->update_overlay_pixels(pixels, w, x, y, region_width, region_height);
+}
+
+void GpuOverlayRenderer::update_overlay_pixels(const uint32_t *pixels, int width,
+	int x, int y, int region_width, int region_height)
+{
+	int left = x + region_width;
+	int right = x;
+	int top = y + region_height;
+	int bottom = y;
+	for (int row = y; row < y + region_height; ++row)
+	{
+		const std::size_t row_offset = static_cast<std::size_t>(row) * width;
+		for (int column = x; column < x + region_width; ++column)
+		{
+			const std::size_t offset = row_offset + static_cast<std::size_t>(column);
+			const uint32_t pixel = pixels[offset];
+			uint8_t rgba[4] = {static_cast<uint8_t>(pixel >> 16),
+				static_cast<uint8_t>(pixel >> 8), static_cast<uint8_t>(pixel), 0U};
+			rgba[3] = std::max(rgba[0], std::max(rgba[1], rgba[2]));
+			uint8_t *previous = _overlay_rgba.data() + offset * 4U;
+			if (std::memcmp(previous, rgba, sizeof(rgba)) == 0)
+				continue ;
+			std::memcpy(previous, rgba, sizeof(rgba));
+			left = std::min(left, column);
+			right = std::max(right, column + 1);
+			top = std::min(top, row);
+			bottom = std::max(bottom, row + 1);
+		}
+	}
+	if (left >= right || top >= bottom)
+		return ;
+	/* Upload directly from the persistent CPU copy with the full row stride. */
 	glBindTexture(GL_TEXTURE_2D, _overlay_tex);
-	glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, region_width, region_height,
-		GL_RGBA, GL_UNSIGNED_BYTE, _overlay_rgba.data());
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, width);
+	const std::size_t first_pixel = static_cast<std::size_t>(top) * width
+		+ static_cast<std::size_t>(left);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, left, top, right - left, bottom - top,
+		GL_RGBA, GL_UNSIGNED_BYTE, _overlay_rgba.data() + first_pixel * 4U);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 

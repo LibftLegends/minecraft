@@ -176,7 +176,6 @@ int32_t WorldGenerationResultCommitter::commit_remesh_result(World &world,
 {
 	WorldChunk *chunk;
 	chunk_mesh replacement_mesh;
-	std::unique_ptr<chunk_mesh> retired_mesh;
 	int32_t error_code;
 	bool geometry_only;
 	bool geometry_final;
@@ -404,14 +403,8 @@ int32_t WorldGenerationResultCommitter::commit_remesh_result(World &world,
 			return (FT_ERR_NO_MEMORY);
 		return (error_code);
 	}
-	retired_mesh.reset(new (std::nothrow) chunk_mesh());
-	if (retired_mesh == nullptr)
-	{
-		if (chunk_mesh_destroy(replacement_mesh) != FT_ERR_SUCCESS)
-			return (FT_ERR_NO_MEMORY);
-		return (FT_ERR_NO_MEMORY);
-	}
-	error_code = WorldGenerationResultCommitter::move_mesh(*retired_mesh,
+	/* The worker's emptied holder can carry the old mesh back for cleanup. */
+	error_code = WorldGenerationResultCommitter::move_mesh(*result.mesh,
 		chunk->mesh);
 	#if defined(LIBFT_ENABLE_ANALYTICS)
 	retired_move_us = static_cast<uint64_t>(std::chrono::duration_cast<
@@ -435,7 +428,7 @@ int32_t WorldGenerationResultCommitter::commit_remesh_result(World &world,
 	if (error_code != FT_ERR_SUCCESS)
 	{
 		(void)WorldGenerationResultCommitter::move_mesh(chunk->mesh,
-			*retired_mesh);
+			*result.mesh);
 		if (chunk_mesh_destroy(replacement_mesh) != FT_ERR_SUCCESS)
 			return (FT_ERR_NO_MEMORY);
 		return (error_code);
@@ -510,7 +503,6 @@ int32_t WorldGenerationResultCommitter::commit_remesh_result(World &world,
 			geometry_only ? 1 : 0, geometry_final ? 1 : 0);
 		#endif
 	}
-	result.retired_mesh = std::move(retired_mesh);
 	#if defined(LIBFT_ENABLE_ANALYTICS)
 	light_move_us = static_cast<uint64_t>(std::chrono::duration_cast<
 		std::chrono::microseconds>(std::chrono::steady_clock::now()
@@ -656,7 +648,7 @@ int32_t WorldGenerationResultCommitter::create_chunk_from_stream_result(WorldChu
 	WorldChunk *slot;
 	int32_t error_code;
 	int32_t cleanup_error;
-	bool fluid_state_changed = false;
+	const bool fluid_state_changed = result.stream_fluid_changed;
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	std::chrono::steady_clock::time_point phase_start;
 	uint64_t transfer_us;
@@ -735,40 +727,14 @@ int32_t WorldGenerationResultCommitter::create_chunk_from_stream_result(WorldChu
 			slot->light_ready_for_render ? 1 : 0);
 	}
 	#endif
-	error_code = world.apply_fluid_state_to_chunk(*slot,
-		&fluid_state_changed);
-	if (error_code != FT_ERR_SUCCESS)
+	if (fluid_state_changed)
 	{
-		slot->destroy();
-		world.loaded_chunk_count -= 1;
-		candidate.state = WorldChunkStreamer::CANDIDATE_FAILED_RETRYABLE;
-		candidate.last_error = error_code;
-		candidate.retry_frames = 1;
-		return (FT_ERR_SUCCESS);
+		slot->voxel_revision = result.chunk->voxel_revision;
+		slot->content_version = result.chunk->content_version;
+		slot->light_input_version = result.chunk->light_input_version;
+		slot->record_mesh_publication(result.voxel_revision);
 	}
-	if (world.terrain_chunk_store().is_initialized()
-		&& (!result.loaded_from_terrain_store || fluid_state_changed))
-	{
-		const int32_t scope_error = RuntimeAnalytics::begin_scope(
-			RuntimeAnalyticsScope::WORLD_STREAM_SAVE);
-		if (fluid_state_changed)
-			error_code = world.terrain_chunk_store().save_chunk(slot->chunk_x,
-				slot->chunk_z, slot->chunk);
-		else
-			error_code = world.terrain_chunk_store().commit_staged_chunk(
-				slot->chunk_x, slot->chunk_z, result.staged_terrain_chunk);
-		if (scope_error == FT_ERR_SUCCESS)
-			(void)RuntimeAnalytics::end_scope();
-		if (error_code != FT_ERR_SUCCESS)
-		{
-			slot->destroy();
-			world.loaded_chunk_count -= 1;
-			candidate.state = WorldChunkStreamer::CANDIDATE_FAILED_RETRYABLE;
-			candidate.last_error = error_code;
-			candidate.retry_frames = 1;
-			return (FT_ERR_SUCCESS);
-		}
-	}
+	error_code = FT_ERR_SUCCESS;
 	if (slot->read_state == nullptr)
 		error_code = publish_chunk_read_state(*slot);
 	if (error_code != FT_ERR_SUCCESS)
@@ -850,15 +816,19 @@ int32_t WorldGenerationResultCommitter::create_chunk_from_stream_result(WorldChu
 }
 
 int32_t WorldGenerationResultCommitter::commit_stream_result(WorldChunkStreamer &streamer,
-	World &world, WorldGenerationPipeline::Result &result) noexcept
+	World &world, std::unique_ptr<WorldGenerationPipeline::Result> &owned_result) noexcept
 {
+	auto &result = *owned_result;
 	WorldChunkStreamer::StreamCandidate *candidate;
 
 	candidate = WorldChunkCandidateScanner::find_stream_candidate(streamer,
 			result.chunk_x, result.chunk_z);
 	if (candidate == nullptr || candidate->request_id != result.request_id
 		|| candidate->relevance_epoch != result.relevance_epoch
-		|| candidate->generation_revision != result.generation_revision)
+		|| candidate->generation_revision != result.generation_revision
+		|| result.world_epoch != streamer.world_epoch_
+		|| result.relevance_epoch != streamer.stream_relevance_epoch_
+		|| result.generation_revision != streamer.generation_revision_)
 	{
 		streamer.stale_result_count_ += 1U;
 		streamer.stale_stream_result_count_ += 1U;
@@ -883,6 +853,31 @@ int32_t WorldGenerationResultCommitter::commit_stream_result(WorldChunkStreamer 
 #endif
 		return (FT_ERR_SUCCESS);
 	}
+	if (world.find_chunk(result.chunk_x, result.chunk_z) != nullptr)
+	{
+		candidate->state = WorldChunkStreamer::CANDIDATE_READY;
+		return (FT_ERR_SUCCESS);
+	}
+	bool fluid_changed_now = false;
+	if (result.error_code == FT_ERR_SUCCESS && result.chunk != nullptr)
+	{
+		if (!result.stream_fluid_changed)
+			result.voxel_revision = result.chunk->voxel_revision;
+		result.error_code = world.apply_fluid_state_to_chunk(*result.chunk, &fluid_changed_now);
+		result.stream_fluid_changed |= fluid_changed_now;
+	}
+	/* Overrides can arrive while a write is in flight. Persist the private
+	 * chunk again if needed, then publish only after that write completes. */
+	if (result.error_code == FT_ERR_SUCCESS && result.chunk != nullptr
+		&& world.terrain_chunk_store().is_initialized()
+		&& (fluid_changed_now
+			|| (!result.loaded_from_terrain_store && !result.stream_terrain_saved)))
+	{
+		const int32_t error = streamer.enqueue_stream_save(owned_result);
+		if (error == FT_ERR_SUCCESS)
+			return (FT_ERR_SUCCESS);
+		result.error_code = error;
+	}
 	if (result.error_code != FT_ERR_SUCCESS || result.chunk == nullptr)
 	{
 		candidate->state = WorldChunkStreamer::CANDIDATE_FAILED_RETRYABLE;
@@ -893,18 +888,14 @@ int32_t WorldGenerationResultCommitter::commit_stream_result(WorldChunkStreamer 
 		streamer.stream_retryable_count_ += 1;
 		return (FT_ERR_SUCCESS);
 	}
-	if (world.find_chunk(result.chunk_x, result.chunk_z) != nullptr)
-	{
-		candidate->state = WorldChunkStreamer::CANDIDATE_READY;
-		return (FT_ERR_SUCCESS);
-	}
 	return (WorldGenerationResultCommitter::create_chunk_from_stream_result(streamer,
 			world, result, *candidate));
 }
 
 int32_t WorldGenerationResultCommitter::commit(WorldChunkStreamer &streamer,
-	World &world, WorldGenerationPipeline::Result &result) noexcept
+	World &world, std::unique_ptr<WorldGenerationPipeline::Result> &owned_result) noexcept
 {
+	auto &result = *owned_result;
 	if (result.operation == WorldGenerationPipeline::WorldGenerationOperation::REGENERATE)
 		return (WorldRegenerationResultApplier::commit(streamer, world,
 				result));
@@ -912,7 +903,7 @@ int32_t WorldGenerationResultCommitter::commit(WorldChunkStreamer &streamer,
 		return (WorldGenerationResultCommitter::commit_remesh_result(world,
 				result));
 	return (WorldGenerationResultCommitter::commit_stream_result(streamer,
-			world, result));
+			world, owned_result));
 }
 
 int32_t WorldGenerationResultCommitter::drain(WorldChunkStreamer &streamer,
@@ -952,8 +943,8 @@ int32_t WorldGenerationResultCommitter::drain(WorldChunkStreamer &streamer,
 	commit_limit = streamer.priority_remesh_pending_
 		? WORLD_STREAM_MAX_INTERACTIVE_COMMITS_PER_FRAME
 		: WORLD_STREAM_MAX_COMMITS_PER_FRAME;
-	/* A terrain commit can block on the filesystem. Give a pending voxel
-	 * edit room to finish, but reserve regular frames for terrain progress. */
+	/* Give pending edits the publication budget and reserve regular frames
+	 * for terrain progress. */
 	if (prioritize_visible_edits && streamer.stream_frame_
 		% WORLD_STREAM_TERRAIN_COMMIT_INTERVAL_DURING_EDIT != 0U)
 	{
@@ -993,7 +984,15 @@ int32_t WorldGenerationResultCommitter::drain(WorldChunkStreamer &streamer,
 #if defined(DEBUG) && defined(LIBFT_ENABLE_ANALYTICS)
 		const auto poll_start = std::chrono::steady_clock::now();
 #endif
-		poll_error = streamer.generation_pipeline_.poll(result, remesh_only || defer_terrain);
+		const bool save_busy = streamer.stream_save_busy();
+		poll_error = streamer.generation_pipeline_.poll(result,
+			remesh_only || defer_terrain || save_busy, false);
+		if (poll_error == FT_ERR_NOT_FOUND && save_busy && !remesh_only && !defer_terrain)
+		{
+			result = streamer.poll_stream_save();
+			if (result != nullptr)
+				poll_error = FT_ERR_SUCCESS;
+		}
 #if defined(DEBUG) && defined(LIBFT_ENABLE_ANALYTICS)
 		last_poll_us = static_cast<uint64_t>(std::chrono::duration_cast<
 			std::chrono::microseconds>(std::chrono::steady_clock::now()
@@ -1031,8 +1030,7 @@ int32_t WorldGenerationResultCommitter::drain(WorldChunkStreamer &streamer,
 			std::fprintf(stderr,
 				"Analytics: stream commit scope start failed (%d)\n",
 				analytics_error);
-		error_code = WorldGenerationResultCommitter::commit(streamer, world,
-				*result);
+		error_code = WorldGenerationResultCommitter::commit(streamer, world, result);
 		analytics_error = RuntimeAnalytics::end_scope();
 		if (analytics_error != FT_ERR_SUCCESS)
 			std::fprintf(stderr,

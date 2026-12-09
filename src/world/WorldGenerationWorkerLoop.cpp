@@ -1,4 +1,7 @@
 #include "../../src/world/WorldGenerationWorkerLoop.hpp"
+#if defined(LIBFT_ENABLE_ANALYTICS)
+# include "../../Libft/Modules/CMA/cma_lock_diagnostics.hpp"
+#endif
 #include <algorithm>
 #include <chrono>
 
@@ -44,6 +47,9 @@ std::unique_ptr<WorldGenerationPipeline::Result> WorldGenerationWorkerLoop::proc
 
 void WorldGenerationWorkerLoop::run(WorldGenerationPipeline &pipeline) noexcept
 {
+#if defined(LIBFT_ENABLE_ANALYTICS)
+	cma_set_lock_diagnostic_thread_name("chunk-worker");
+#endif
 	uint32_t generations_since_remesh;
 
 	/* Loaded-chunk edits and their bounded lighting/remesh work are serviced
@@ -53,6 +59,7 @@ void WorldGenerationWorkerLoop::run(WorldGenerationPipeline &pipeline) noexcept
 	bool just_retired_work = false;
 	while (true)
 	{
+		decltype(pipeline.requests_) selected_node;
 		std::unique_ptr<WorldGenerationPipeline::Request> request;
 		std::unique_ptr<WorldGenerationPipeline::Request> retired_request;
 		std::unique_ptr<WorldGenerationPipeline::Result> retired_result;
@@ -175,7 +182,9 @@ void WorldGenerationWorkerLoop::run(WorldGenerationPipeline &pipeline) noexcept
 				if (selected_request == pipeline.requests_.end())
 					continue ;
 				request = std::move(*selected_request);
-				pipeline.requests_.erase(selected_request);
+				/* Keep the node through the slice so requeue needs no allocation,
+				 * and finished nodes are freed outside the scheduler lock. */
+				selected_node.splice(selected_node.begin(), pipeline.requests_, selected_request);
 				if (pipeline.active_request_id_count_
 					< pipeline.active_request_ids_.size())
 				{
@@ -196,8 +205,16 @@ void WorldGenerationWorkerLoop::run(WorldGenerationPipeline &pipeline) noexcept
 		/* Release large solver, snapshot, and mesh buffers outside the lock. */
 		just_retired_work = retired_result != nullptr || retired_request != nullptr;
 		if (just_retired_work)
+		{
+#if defined(LIBFT_ENABLE_ANALYTICS)
+			cma_set_lock_diagnostic_thread_name("chunk-cleanup");
+#endif
 			continue ;
+		}
 		is_remesh = request->operation == WorldGenerationPipeline::WorldGenerationOperation::REMESH;
+#if defined(LIBFT_ENABLE_ANALYTICS)
+		cma_set_lock_diagnostic_thread_name(is_remesh ? "chunk-remesh" : "chunk-generation");
+#endif
 		const bool is_generation = !is_remesh;
 		result = WorldGenerationWorkerLoop::process_request(pipeline, request);
 		/* A pipeline epoch change cancels requests that were already active when
@@ -281,7 +298,8 @@ void WorldGenerationWorkerLoop::run(WorldGenerationPipeline &pipeline) noexcept
 				if (!WorldGenerationWorkerLoop::request_is_cancelled(pipeline, *request)
 					&& !pipeline.stopping_.load())
 				{
-					pipeline.requests_.push_back(std::move(request));
+					selected_node.front() = std::move(request);
+					pipeline.requests_.splice(pipeline.requests_.end(), selected_node);
 					requeued = true;
 				}
 			}

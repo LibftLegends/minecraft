@@ -5,6 +5,7 @@
 #include "../inventory/MinecraftLootCatalog.hpp"
 #include "../coordinates/WorldCoordinates.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -23,18 +24,6 @@ namespace
 				std::numeric_limits<int32_t>::min()) + 2.0
 			&& coordinate < static_cast<double>(
 				std::numeric_limits<int32_t>::max()) - 2.0);
-	}
-
-	static int32_t restore_projectile_state(WorldEntityStore &entities,
-		WorldItemStore &items, const std::vector<uint8_t> &entities_before,
-		const std::vector<uint8_t> &items_before,
-		int32_t original_error) noexcept
-	{
-		int32_t result = entities.deserialize(entities_before.data(),
-			entities_before.size());
-		if (result == FT_ERR_SUCCESS)
-			result = items.deserialize(items_before.data(), items_before.size());
-		return (result == FT_ERR_SUCCESS ? original_error : result);
 	}
 
 	static int32_t drop_projectile_item(WorldItemStore &items,
@@ -60,32 +49,60 @@ int32_t WorldProjectileSimulation::tick(World &world,
 	const GameSessionSnapshotWriter *snapshot_writer,
 	bool *state_changed_out) noexcept
 {
-	std::vector<WorldEntitySnapshot> entity_snapshot;
-	std::vector<uint8_t> entities_before;
-	std::vector<uint8_t> items_before;
-	uint32_t projectile_count = 0U;
-	bool changed = false;
 	if (state_changed_out == nullptr || snapshot_writer == nullptr)
 		return (FT_ERR_INVALID_ARGUMENT);
 	*state_changed_out = false;
-	int32_t result = entities.snapshot(entity_snapshot);
-	if (result == FT_ERR_SUCCESS)
-		result = entities.serialize(entities_before);
-	if (result == FT_ERR_SUCCESS)
-		result = items.serialize(items_before);
-	if (result != FT_ERR_SUCCESS)
+	std::vector<WorldEntitySnapshot> projectiles;
+	int32_t result = entities.snapshot_projectiles(MAXIMUM_ACTIVE_PROJECTILES,
+		projectiles);
+	if (result != FT_ERR_SUCCESS || projectiles.empty())
 		return (result);
-	for (const WorldEntitySnapshot &snapshot : entity_snapshot)
-		if (snapshot.state.type
-			== static_cast<uint32_t>(EntityState::Kind::PROJECTILE))
-			++projectile_count;
-	if (projectile_count > WorldProjectileSimulation::MAXIMUM_ACTIVE_PROJECTILES)
-		return (FT_ERR_FULL);
-	for (const WorldEntitySnapshot &projectile : entity_snapshot)
+
+	std::vector<uint8_t> entities_before;
+	std::vector<uint8_t> items_before;
+	std::array<uint64_t, MAXIMUM_ACTIVE_PROJECTILES> moved_revisions = {};
+	bool has_world_backup = false;
+	bool changed = false;
+
+	/* Despawns, hits and drops can change store membership. Capture both
+	 * stores just before the first such operation. Ordinary movement needs
+	 * only the projectile's original snapshot and the new revision. */
+	const auto capture_world_backup = [&]() noexcept -> int32_t
 	{
-		if (projectile.state.type
-			!= static_cast<uint32_t>(EntityState::Kind::PROJECTILE))
-			continue ;
+		if (has_world_backup)
+			return (FT_ERR_SUCCESS);
+		int32_t error = entities.serialize(entities_before);
+		if (error == FT_ERR_SUCCESS)
+			error = items.serialize(items_before);
+		has_world_backup = error == FT_ERR_SUCCESS;
+		return (error);
+	};
+	const auto rollback = [&](int32_t original_error) noexcept
+	{
+		if (has_world_backup)
+		{
+			int32_t error = entities.deserialize(entities_before.data(),
+				entities_before.size());
+			if (error == FT_ERR_SUCCESS)
+				error = items.deserialize(items_before.data(), items_before.size());
+			if (error != FT_ERR_SUCCESS)
+				return (error);
+		}
+		/* The store backup includes movements made earlier in this tick. */
+		for (std::size_t index = 0U; index < projectiles.size(); ++index)
+		{
+			if (moved_revisions[index] == 0U)
+				continue ;
+			const int32_t error = entities.rollback_update(projectiles[index],
+				moved_revisions[index]);
+			if (error != FT_ERR_SUCCESS)
+				return (error);
+		}
+		return (original_error);
+	};
+	for (std::size_t index = 0U; index < projectiles.size(); ++index)
+	{
+		const auto &projectile = projectiles[index];
 		if (projectile.state.health <= 0
 			|| !std::isfinite(projectile.state.velocity_x)
 			|| !std::isfinite(projectile.state.velocity_y)
@@ -94,20 +111,21 @@ int32_t WorldProjectileSimulation::tick(World &world,
 			|| std::abs(projectile.state.velocity_y) > PROJECTILE_MAXIMUM_SPEED
 			|| std::abs(projectile.state.velocity_z) > PROJECTILE_MAXIMUM_SPEED
 			|| projectile.revision == 0U)
-			return (restore_projectile_state(entities, items, entities_before,
-				items_before, FT_ERR_INVALID_STATE));
+			return (rollback(FT_ERR_INVALID_STATE));
 		if (server_tick <= projectile.state.tick)
 			continue ;
 		if (projectile.revision > WorldProjectileSimulation::MAXIMUM_AGE_TICKS)
 		{
+			result = capture_world_backup();
+			if (result != FT_ERR_SUCCESS)
+				return (rollback(result));
 			result = drop_projectile_item(items, catalog, projectile.state,
 				server_tick);
 			if (result == FT_ERR_SUCCESS)
 				result = entities.despawn(projectile.state.id,
 					projectile.revision);
 			if (result != FT_ERR_SUCCESS)
-				return (restore_projectile_state(entities, items, entities_before,
-					items_before, result));
+				return (rollback(result));
 			changed = true;
 			continue ;
 		}
@@ -124,8 +142,7 @@ int32_t WorldProjectileSimulation::tick(World &world,
 			|| !projectile_coordinate_is_representable(end_x)
 			|| !projectile_coordinate_is_representable(end_y)
 			|| !projectile_coordinate_is_representable(end_z))
-			return (restore_projectile_state(entities, items, entities_before,
-				items_before, FT_ERR_INVALID_STATE));
+			return (rollback(FT_ERR_INVALID_STATE));
 		const double travel_x = end_x - start_x;
 		const double travel_y = end_y - start_y;
 		const double travel_z = end_z - start_z;
@@ -212,14 +229,16 @@ int32_t WorldProjectileSimulation::tick(World &world,
 		next_state.tick = server_tick;
 		if (terrain_hit)
 		{
+			result = capture_world_backup();
+			if (result != FT_ERR_SUCCESS)
+				return (rollback(result));
 			result = barrier_hit && discard_projectile ? FT_ERR_SUCCESS
 				: drop_projectile_item(items, catalog, next_state, server_tick);
 			if (result == FT_ERR_SUCCESS)
 				result = entities.despawn(projectile.state.id,
 					projectile.revision);
 			if (result != FT_ERR_SUCCESS)
-				return (restore_projectile_state(entities, items, entities_before,
-					items_before, result));
+				return (rollback(result));
 			changed = true;
 			continue ;
 		}
@@ -238,8 +257,7 @@ int32_t WorldProjectileSimulation::tick(World &world,
 				PROJECTILE_COLLISION_RADIUS, PROJECTILE_QUERY_LIMIT,
 				nearby_entities);
 			if (result != FT_ERR_SUCCESS)
-				return (restore_projectile_state(entities, items,
-					entities_before, items_before, result));
+				return (rollback(result));
 			double nearest_distance_squared =
 				PROJECTILE_COLLISION_RADIUS * PROJECTILE_COLLISION_RADIUS;
 			for (const WorldEntitySnapshot &candidate : nearby_entities)
@@ -269,6 +287,9 @@ int32_t WorldProjectileSimulation::tick(World &world,
 		}
 		if (entity_hit)
 		{
+			result = capture_world_backup();
+			if (result != FT_ERR_SUCCESS)
+				return (rollback(result));
 			WorldEntitySnapshot damaged = {};
 			result = entities.apply_damage(hit_entity.state.id,
 				hit_entity.revision,
@@ -323,8 +344,7 @@ int32_t WorldProjectileSimulation::tick(World &world,
 				result = entities.despawn(projectile.state.id,
 					projectile.revision);
 			if (result != FT_ERR_SUCCESS)
-				return (restore_projectile_state(entities, items, entities_before,
-					items_before, result));
+				return (rollback(result));
 			changed = true;
 			continue ;
 		}
@@ -332,16 +352,16 @@ int32_t WorldProjectileSimulation::tick(World &world,
 		result = entities.update(projectile.state.id, projectile.revision,
 			next_state, &new_revision);
 		if (result != FT_ERR_SUCCESS)
-			return (restore_projectile_state(entities, items, entities_before,
-				items_before, result));
+			return (rollback(result));
+		if (!has_world_backup)
+			moved_revisions[index] = new_revision;
 		changed = true;
 	}
 	if (changed)
 	{
 		result = snapshot_writer->save();
 		if (result != FT_ERR_SUCCESS)
-			return (restore_projectile_state(entities, items, entities_before,
-				items_before, result));
+			return (rollback(result));
 	}
 	*state_changed_out = changed;
 	return (FT_ERR_SUCCESS);

@@ -6,9 +6,7 @@
 #include <cstdio>
 #include <cmath>
 #include <vector>
-#if defined(LIBFT_ENABLE_ANALYTICS)
-# include <chrono>
-#endif
+#include <chrono>
 
 const int VoxelRenderer::OVERLAY_W = 512;
 const int VoxelRenderer::OVERLAY_H = 360;
@@ -79,7 +77,8 @@ void VoxelRenderer::render_gpu_overlay(const RenderDebug *debug,
 	bool debug_overlay_changed = false;
 	if (debug == nullptr)
 		_gpu_debug_overlay_valid = false;
-	else if (!_gpu_debug_overlay_valid || _overlay_frame % 15U == 1U)
+	else if (!_gpu_debug_overlay_valid || (_overlay_frame % 15U == 1U
+		&& _overlay_frame >= _gpu_debug_overlay_retry_frame))
 	{
 		std::fill_n(_debug_overlay_buf, OVERLAY_W * OVERLAY_H, 0U);
 		DebugOverlayRenderer::draw_debug_overlay(_debug_overlay_fb, debug);
@@ -97,7 +96,10 @@ void VoxelRenderer::render_gpu_overlay(const RenderDebug *debug,
 	{
 		const int32_t transfer_scope = RuntimeAnalytics::begin_scope(
 			RuntimeAnalyticsScope::GPU_OVERLAY_TRANSFER);
+		const auto upload_start = std::chrono::steady_clock::now();
 		this->gpu.upload_overlay(_debug_overlay_buf, OVERLAY_W, OVERLAY_H);
+		if (std::chrono::steady_clock::now() - upload_start >= std::chrono::milliseconds(4))
+			_gpu_debug_overlay_retry_frame = _overlay_frame + 60U;
 		if (transfer_scope == FT_ERR_SUCCESS)
 			(void)RuntimeAnalytics::end_scope();
 	}
@@ -117,19 +119,49 @@ void VoxelRenderer::render_gpu_overlay(const RenderDebug *debug,
 
 std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
 	int32_t height, const Camera &camera, const World &world,
-	GpuOverlayRenderer::ItemMarker *markers) const
+	GpuOverlayRenderer::ItemMarker *markers)
 {
 	const WorldItemStore *items = world.item_store();
-	std::vector<WorldItemRenderPosition> visible_items;
-	if (width <= 0 || height <= 0 || items == nullptr
-		|| items->query_render_positions(camera.x, camera.y, camera.z, 32.0,
-			&visible_items) != FT_ERR_SUCCESS || visible_items.empty())
+	if (width <= 0 || height <= 0 || items == nullptr)
 		return (0U);
+	const uint64_t epoch = world.chunk_streamer.world_epoch();
+	if (this->_marker_world != &world || this->_marker_world_epoch != epoch
+		|| this->_marker_store != items)
+	{
+		this->_marker_world = &world;
+		this->_marker_world_epoch = epoch;
+		this->_marker_store = items;
+		this->_marker_query.count = 0U;
+		this->_marker_query.revision = 0U;
+		this->_item_visibility = {};
+		this->_marker_query_frame = 0U;
+		this->_marker_ray_cursor = 0U;
+	}
+	const uint64_t frame = ++this->_marker_frame;
+	auto &positions = this->_marker_query;
+	if (this->_marker_query_frame == 0U || frame - this->_marker_query_frame >= 2U)
+	{
+		const RuntimeAnalyticsTimer query_timer(RuntimeAnalyticsScope::ITEM_MARKER_QUERY);
+		const int32_t result = items->refresh_render_positions(camera.x, camera.y,
+			camera.z, positions);
+		if (result == FT_ERR_SUCCESS)
+			this->_marker_query_frame = frame;
+		else if (result != FT_ERR_THREAD_BUSY || frame - this->_marker_query_frame > 4U)
+		{
+			positions.count = 0U;
+			positions.revision = 0U;
+		}
+	}
+	if (positions.count == 0U)
+	{
+		this->_item_visibility = {};
+		return (0U);
+	}
 	const std::size_t marker_count = std::min<std::size_t>(
-		visible_items.size(), GpuOverlayRenderer::MAX_ITEM_MARKERS);
-	std::partial_sort(visible_items.begin(),
-		visible_items.begin() + static_cast<std::ptrdiff_t>(marker_count),
-		visible_items.end(), [&camera](const auto &left, const auto &right)
+		positions.count, GpuOverlayRenderer::MAX_ITEM_MARKERS);
+	std::partial_sort(positions.positions.begin(),
+		positions.positions.begin() + static_cast<std::ptrdiff_t>(marker_count),
+		positions.positions.begin() + static_cast<std::ptrdiff_t>(positions.count), [&camera](const auto &left, const auto &right)
 		{
 			const double left_x = left.x - camera.x;
 			const double left_y = left.y - camera.y;
@@ -159,13 +191,28 @@ std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
 	const double up_z = -forward_y * std::cos(camera.yaw);
 	const double focal_length = static_cast<double>(width)
 		/ (2.0 * tangent_half_fov);
-	std::size_t rendered = 0U;
+	struct ProjectedItem
+	{
+		GpuOverlayRenderer::ItemMarker marker;
+		double offset_x;
+		double offset_y;
+		double offset_z;
+		double distance;
+	};
+	std::array<ProjectedItem, GpuOverlayRenderer::MAX_ITEM_MARKERS> projected;
+	decltype(this->_item_visibility) visibility = {};
+	std::size_t projected_count = 0U;
 	for (std::size_t index = 0U; index < marker_count; ++index)
 	{
-		const WorldItemRenderPosition &item = visible_items[index];
-		const double offset_x = item.x - camera.x;
-		const double offset_y = item.y + 0.12 - camera.y;
-		const double offset_z = item.z - camera.z;
+		const WorldItemRenderPosition &item = positions.positions[index];
+		const double radius_y = item.y - camera.y;
+		const double radius_x = item.x - camera.x;
+		const double radius_z = item.z - camera.z;
+		if (radius_x * radius_x + radius_y * radius_y + radius_z * radius_z > 32.0 * 32.0)
+			break ;
+		const double offset_x = radius_x;
+		const double offset_y = radius_y + 0.12;
+		const double offset_z = radius_z;
 		const double depth = offset_x * forward_x + offset_y * forward_y
 			+ offset_z * forward_z;
 		if (depth < 0.25 || depth > 32.0)
@@ -187,33 +234,68 @@ std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
 			continue ;
 		const double distance = std::sqrt(offset_x * offset_x
 			+ offset_y * offset_y + offset_z * offset_z);
-		if (distance > 0.45)
-		{
-			int32_t block_x = 0;
-			int32_t block_y = 0;
-			int32_t block_z = 0;
-			const int32_t ray_result = world.raycast_solid(camera.x, camera.y,
-				camera.z, offset_x / distance, offset_y / distance,
-				offset_z / distance, distance - 0.3, &block_x, &block_y,
-				&block_z);
-			if (ray_result == FT_ERR_SUCCESS
-				|| (ray_result != FT_ERR_INVALID_ARGUMENT
-					&& ray_result != FT_ERR_NOT_FOUND))
-				continue ;
-		}
 		const uint32_t hash = static_cast<uint32_t>(item.item_id) * 2654435761U;
 		const uint32_t color = RendererColor::rgba(
 			static_cast<uint8_t>(75U + (hash & 0x9FU)),
 			static_cast<uint8_t>(75U + ((hash >> 8U) & 0x9FU)),
 			static_cast<uint8_t>(75U + ((hash >> 16U) & 0x9FU)));
-		markers[rendered++] = GpuOverlayRenderer::ItemMarker{screen_x, screen_y,
-			radius, color};
+		projected[projected_count] = {{screen_x, screen_y, radius, color},
+			offset_x, offset_y, offset_z, distance};
+		const auto previous = std::find_if(this->_item_visibility.begin(),
+			this->_item_visibility.end(), [&item](const ItemVisibility &entry)
+			{ return (entry.entity_id == item.entity_id); });
+		if (previous != this->_item_visibility.end())
+			visibility[projected_count] = *previous;
+		visibility[projected_count].entity_id = item.entity_id;
+		++projected_count;
+	}
+	if (projected_count != 0U)
+	{
+		const RuntimeAnalyticsTimer ray_timer(RuntimeAnalyticsScope::ITEM_MARKER_RAYCAST);
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(750);
+		constexpr std::size_t max_rays = 8U;
+		std::size_t rays = 0U;
+		this->_marker_ray_cursor %= projected_count;
+		for (std::size_t visited = 0U; visited < projected_count; ++visited)
+		{
+			const std::size_t index = this->_marker_ray_cursor;
+			auto &entry = visibility[index];
+			const auto &item = projected[index];
+			this->_marker_ray_cursor = (index + 1U) % projected_count;
+			if (item.distance <= 0.45)
+			{
+				entry.checked_frame = frame;
+				entry.visible = true;
+				continue ;
+			}
+			int32_t block_x = 0;
+			int32_t block_y = 0;
+			int32_t block_z = 0;
+			const int32_t result = world.raycast_solid(camera.x, camera.y,
+				camera.z, item.offset_x / item.distance, item.offset_y / item.distance,
+				item.offset_z / item.distance, item.distance - 0.3, &block_x,
+				&block_y, &block_z, false);
+			if (result == FT_ERR_THREAD_BUSY)
+				break ;
+			entry.checked_frame = frame;
+			entry.visible = result == FT_ERR_NOT_FOUND || result == FT_ERR_INVALID_ARGUMENT;
+			if (++rays >= max_rays || std::chrono::steady_clock::now() >= deadline)
+				break ;
+		}
+	}
+	this->_item_visibility = visibility;
+	std::size_t rendered = 0U;
+	for (std::size_t index = 0U; index < projected_count; ++index)
+	{
+		const auto &entry = visibility[index];
+		if (entry.visible && frame - entry.checked_frame <= 12U)
+			markers[rendered++] = projected[index].marker;
 	}
 	return (rendered);
 }
 
 void VoxelRenderer::draw_world_item_markers(ft_render_framebuffer &framebuffer,
-	const Camera &camera, const World &world) const
+	const Camera &camera, const World &world)
 {
 	if (framebuffer.pixels == nullptr)
 		return ;
@@ -518,6 +600,7 @@ int32_t VoxelRenderer::initialize_gpu(int width, int height)
 	if (!this->gpu.initialize(width, height))
 		return (FT_ERR_INVALID_STATE);
 	_gpu_debug_overlay_valid = false;
+	_gpu_debug_overlay_retry_frame = 0U;
 	return (FT_ERR_SUCCESS);
 }
 
