@@ -11,6 +11,18 @@ The prototype is built around Libft DUMB for window/input glue and Libft
 Voxel/Game modules for chunk storage, deterministic terrain data, and mesh
 generation.
 
+## Campus builds
+
+Run `make -j1 campus` for normal and analytics builds, `make -j1 campus-analytics`
+for analytics alone, or `make -j1 campus-tests` to build the tests.
+Use `make -j1 campus-plan` to preview the normal build.
+
+Each checkout gets its own `~/goinfre/voxel-build-*` directory for objects,
+dependencies, intermediate archives and compiler scratch space. The target
+stops if `~/goinfre` is unavailable. Game executables stay in the checkout.
+Run `make -j1 campus-clean` in the same checkout to remove its campus cache.
+Run `make -j1 clean-logs` to remove Libft diagnostics under `tmp/build_logs/`.
+
 ## Current Focus
 
 Building `ft_minecraft` on top of the working `ft_vox` engine. See

@@ -102,6 +102,8 @@ endif
 
 all: normal
 
+include $(LIBFT_GLOBAL_GRAPH_PREFIX)mk/campus.mk
+
 normal:
 	@sh Libft/mk/run_build_with_progress.sh "$(MAKE)" internal-all
 	@test -f "$(TARGET)" && printf '\033[1;35m[MINECRAFT] Normal voxel ready: %s\033[0m\n' "$(TARGET)"
