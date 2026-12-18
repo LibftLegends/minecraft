@@ -248,13 +248,21 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
 
 (The copy keeps Linux objects out of your macOS `build/` directories.)
 
-### Commit and push state
+### Commit and push state (2026-12-18)
 
-- Libft: `13f4dbd8` is pushed to
-  `origin/agent/compression-analytics-cardgame-scripting`.
-- This repo: `rperez-t` is pushed up to `6dcb26f`. The validator fixes after
-  that are committed locally and not pushed.
+Nothing from the world work is pushed yet. Push Libft first, then this repo:
 
+```sh
+git -C Libft push origin agent/compression-analytics-cardgame-scripting
+git push
+```
+
+- Libft (`agent/compression-analytics-cardgame-scripting`): 5 world commits plus
+  a merge of the teammate's upstream commit `7be2c2f1` ("Cover Basic, Errno, CMA
+  and SCMA contracts ..."), which touched no file I changed. The push is a plain
+  fast-forward.
+- This repo (`rperez-t`): the commits after `6dcb26f`, with the Libft pointer on
+  the merge commit.
 
 ## 6. World generation notes (2026-12-18)
 
