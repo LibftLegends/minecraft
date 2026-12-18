@@ -26,9 +26,9 @@ clean build and `make test`.
 - Open decision: when the agent branch is merged into Libft `main`, point
   `.gitmodules` back at `main`.
 - Libft fixes are committed locally as `13f4dbd8` on Libft's agent branch, and
-  this repo's `cba46b3` bumps the pointer to it. **Neither is pushed.** Push
-  Libft first, then this repo. Otherwise the pointer references a commit that
-  doesn't exist on the remote and a fresh clone breaks.
+  this repo's `cba46b3` bumps the pointer to it. Libft's `13f4dbd8` is pushed
+  (2026-12-18). **This repo is not pushed yet.** Until it is, teammates and
+  fresh clones still get the old pointer and the macOS build errors.
 - Baseline build and tests: see section 5. The build passes on macOS; Linux is
   unverified; 3 validators still fail.
 - All findings below were checked against the recorded commit (`72d1f97c`).
@@ -243,10 +243,8 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
 ### Commit and push state
 
 - Libft: `13f4dbd8` ("Fix clang sign-conversion warnings and macOS release
-  link") is committed locally on `agent/compression-analytics-cardgame-scripting`,
-  1 commit ahead of `origin`. **Not pushed.** Pushing was blocked by the
-  auto-mode permission check and needs your approval.
+  link") is pushed to `origin/agent/compression-analytics-cardgame-scripting`.
 - This repo: `cba46b3` (build fixes, Makefile, `.gitmodules`, pointer bump to
-  `13f4dbd8`, `remaining.md`) is committed on `rperez-t`. **Not pushed.**
-  Push only after Libft is pushed.
-- Until both are pushed, a fresh clone will not build on macOS.
+  `13f4dbd8`, `remaining.md`) and `55d9eb0` (card-expiry test) are committed on
+  `rperez-t`. **Not pushed.** Run `git push` to publish them; the pointer now
+  resolves on the remote.
