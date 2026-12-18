@@ -298,9 +298,12 @@ int TerrainBiomeValidator::validate_smooth_transitions(
 
 			if (chunk.initialize() != FT_ERR_SUCCESS)
 				return (1);
-			if (voxel_generate_chunk(chunk, chunk_x * GAME_VOXEL_CHUNK_WIDTH,
-					chunk_z * GAME_VOXEL_CHUNK_DEPTH, seed, config)
-					!= FT_ERR_SUCCESS
+			/* Natural terrain only: a cave mouth is a hole in the surface on
+			 * purpose and must not count as a cliff. */
+			if (voxel_generate_chunk_with_stage_mask(chunk,
+					chunk_x * GAME_VOXEL_CHUNK_WIDTH,
+					chunk_z * GAME_VOXEL_CHUNK_DEPTH, seed, config,
+					VOXEL_STAGE_BASE_TERRAIN) != FT_ERR_SUCCESS
 				|| chunk.copy_blocks(blocks.data(),
 					static_cast<uint32_t>(blocks.size())) != FT_ERR_SUCCESS)
 			{

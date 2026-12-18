@@ -47,8 +47,8 @@ Legend: Done / Partial / Missing / Not wired.
 | >= 5 unique biomes | **Done** | Ten biomes: Plains, Hills, Desert, Snow, Mountains plus Canyon (stepped mesas cut by winding gorges), Swamp (mud flats flooding into pools), Sequoia Forest (podzol, tall redwoods), Savanna (flat, acacias) and Island (archipelago with beaches and palms). Chosen by climate (continentalness, temperature, humidity, relief), so neighbours are plausible; each covers about 6 to 18% of the world for any seed. Spawn is always plains or hills. The default config now has real sea. `biomes` validator checks it. |
 | Smooth biome transitions | **Done** | Heights blend by distance to neighbouring biome sites; block types at borders are chosen from smooth noise, so a border is wavy patches instead of salt and pepper. Measured over 520,000 columns on 13 lines across the world: at 1,814 biome-border crossings no step is above 4 blocks and the steepest step anywhere is 11 (a canyon terrace riser). The `biomes` validator checks this on a sample. |
 | Rivers and lakes | **Done** | Rivers and lakes are carved into the terrain and the sea fill floods them. Rivers follow warped noise contours, so they meander and run on as continuous channels of an even width (main rivers about 14 blocks, branches about 7), flow into the sea, and fade out in the highlands. Lakes are round bowls. Spawn is always dry. The `biomes` validator checks for long thin river-like and compact lake-like water bodies and a dry spawn. |
-| Cave entrances visible from the surface | Partial | Rooms have an `entrance` chance. Not confirmed visually. |
-| Wormhole-style caves | **Missing** | Current caves are 3D noise plus room cells, not tunnel worms. |
+| Cave entrances visible from the surface | **Done** | Tunnels may break through the surface inside sparse entrance zones, opening natural cave mouths (roughly 15 to 30 per 640x640 block window, most of them substantial). Most lead straight into the main tunnel network. Never under water. The `caves` validator checks that entrances exist and connect. |
+| Wormhole-style caves | **Done** | Winding round tunnels from the crossing of two 3D noise fields, in two systems that branch into one large connected network (about 5% of the underground is air). Rooms and ravines remain. Ores sit in the rock the tunnels cut through. Chunk generation costs about 1.1 ms (was 0.6 ms). |
 | Ore clusters | Done | `voxel_place_ore_vein` with depth ranges and per-rule vein sizes. |
 | Flowers and mushrooms | Done | Red and yellow flowers, red and brown mushrooms. |
 | Procedural trees with per-tree variation | **Missing** | Trees come from fixed `voxel_tree_template` blocks. No per-instance height, width, shape or leaf-density variation. |
@@ -284,3 +284,6 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
   The old river and lake fill (which only flooded existing dips) is now unused
   there. Within 48 blocks of the origin terrain is lifted to at least 3 blocks
   above the sea (easing back by 128), so the spawn point is dry.
+- **Caves:** the two worm systems cost about 0.5 ms more per chunk on a worker
+  thread. Tunnel mouths are stored as air in the saved chunk like any block;
+  existing saves keep their old caves.
