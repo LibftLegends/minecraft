@@ -2685,6 +2685,13 @@ int BlockEditValidator::validate_solid_neighbor_geometry(World &world) noexcept
 	if (error_code != FT_ERR_SUCCESS)
 		return (ApplicationError::fail(
 			"block-edit solid-neighbor geometry remesh", error_code));
+	/* The neighbour may publish a geometry preview before its light settles.
+	 * Let the pipeline converge before asserting on the published light. */
+	error_code = BlockEditValidator::wait_for_boundary_idle(world, world_x,
+		world_z);
+	if (error_code != FT_ERR_SUCCESS)
+		return (ApplicationError::fail(
+			"block-edit solid-neighbor settle", error_code));
 	if (world.block_id_at(neighbour_x, y, world_z, &neighbour_block) == false
 		|| neighbour_block == air_block)
 		return (ApplicationError::fail("block-edit solid-neighbor preserved", 1));
