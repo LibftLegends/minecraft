@@ -2261,11 +2261,9 @@ int BlockEditValidator::validate_interior_emissive_edit(World &world) noexcept
 int BlockEditValidator::validate_boundary_edit(World &world) noexcept
 {
 	const int32_t x = GAME_VOXEL_CHUNK_WIDTH - 1;
-	const int32_t z = -6;
-	const int32_t chunk_x = WorldCoordinates::floor_divide(x,
-		GAME_VOXEL_CHUNK_WIDTH);
-	const int32_t chunk_z = WorldCoordinates::floor_divide(z,
-		GAME_VOXEL_CHUNK_DEPTH);
+	int32_t z = -6;
+	int32_t chunk_x;
+	int32_t chunk_z;
 	const int32_t offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 	uint64_t previous_revisions[4];
 	uint64_t previous_light_revisions[4];
@@ -2293,6 +2291,30 @@ int BlockEditValidator::validate_boundary_edit(World &world) noexcept
 	int32_t index;
 	int32_t error_code;
 
+	/* An edit on the chunk edge only gives the neighbour a light update when a
+	 * cell across the border can receive light, so the opaque-removal check at
+	 * the end needs a row where the neighbouring column is lower. Which row that
+	 * is depends on the terrain, so pick it instead of hard-coding it. */
+	{
+		int32_t candidate = -GAME_VOXEL_CHUNK_DEPTH;
+		double here_top;
+		double across_top;
+
+		while (candidate < GAME_VOXEL_CHUNK_DEPTH)
+		{
+			if (world.surface_top_at(x, candidate, &here_top)
+				&& world.surface_top_at(x + 1, candidate, &across_top)
+				&& std::floor(here_top) >= 75.0
+				&& std::floor(across_top) <= std::floor(here_top) - 1.0)
+			{
+				z = candidate;
+				break ;
+			}
+			candidate += 1;
+		}
+	}
+	chunk_x = WorldCoordinates::floor_divide(x, GAME_VOXEL_CHUNK_WIDTH);
+	chunk_z = WorldCoordinates::floor_divide(z, GAME_VOXEL_CHUNK_DEPTH);
 	if (world.surface_top_at(x, z, &surface_top) == false)
 		return (ApplicationError::fail("block-edit boundary surface", 1));
 	y = static_cast<int32_t>(std::floor(surface_top + 1.0));

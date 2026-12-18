@@ -7,6 +7,7 @@
 # include "../../src/validators/CameraSpeedValidator.hpp"
 # include "../../src/validators/CollisionValidator.hpp"
 # include "../../src/validators/TerrainCaveValidator.hpp"
+# include "../../src/validators/TerrainBiomeValidator.hpp"
 # include "../../src/validators/TerrainConfigValidator.hpp"
 # include "../../src/validators/TerrainDeterminismValidator.hpp"
 # include "../../src/validators/WorldAsyncGenerationValidator.hpp"
@@ -38,6 +39,7 @@ class ApplicationValidator
 	static int validate_voxel_determinism();
 	static int validate_world_scale();
 	static int validate_caves();
+	static int validate_biomes();
 	static int validate_voxel_configuration();
 	static int validate_world_revision();
 	static int validate_item_catalog();

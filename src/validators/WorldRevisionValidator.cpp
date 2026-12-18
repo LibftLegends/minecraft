@@ -3376,7 +3376,14 @@ int32_t WorldRevisionValidator::test_game_session_volatile_stabilizer()
 	static const uint64_t FIRST_REQUEST_ID = 0x5354414200000101ULL;
 	static const uint64_t SECOND_REQUEST_ID = 0x5354414200000102ULL;
 	static const uint32_t STABILIZER_DEFINITION_ID = 16U;
-	const std::string seed("volatile-stabilizer-session-validator");
+	/* Saved worlds are keyed by seed and reload their generated chunks, so a
+	 * fixed seed would keep serving terrain from an older generator. Tie the
+	 * seed to the generator configuration so a generator change starts fresh. */
+	voxel_generation_config seed_config;
+	if (voxel_default_generation_config(seed_config) != FT_ERR_SUCCESS)
+		return (FT_ERR_CONFIGURATION);
+	const std::string seed = std::string("volatile-stabilizer-session-validator-")
+		+ std::to_string(voxel_generation_config_signature(seed_config));
 	WorldChunkInstabilityPolicy instability_policy = {};
 	const uint32_t risk_curve[] = {0U, 10000U};
 	uint64_t clock_epoch_ms = 2000000U;

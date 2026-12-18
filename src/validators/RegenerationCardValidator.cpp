@@ -1221,6 +1221,12 @@ static int32_t regeneration_card_validate_world_rules(void)
 	error_code = voxel_default_generation_config(world_config);
 	if (error_code != FT_ERR_SUCCESS)
 		return (error_code);
+	/* This scenario scripts the biome-exclusion rules over a fixed set of five
+	 * biomes (disable ids 1-4, then id 5 is the last one active). The default
+	 * world now has ten, so pin the rules under test to the first five. */
+	error_code = world_config.set_biome_count(5U);
+	if (error_code != FT_ERR_SUCCESS)
+		return (error_code);
 	policy.surface_magma_pools_per_card = 3U;
 	policy.maximum_village_plans = 2U;
 	policy.maximum_surface_magma_pools = 4U;

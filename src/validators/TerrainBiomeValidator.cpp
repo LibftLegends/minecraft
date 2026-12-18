@@ -1,0 +1,265 @@
+#include "../../src/validators/TerrainBiomeValidator.hpp"
+#include "../../src/chunks/WorldChunkLoader.hpp"
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+	const char *BIOME_NAMES[VOXEL_BIOME_DEFAULT_COUNT] = {"plains", "hills",
+		"desert", "snow", "mountains", "canyon", "swamp", "sequoia-forest",
+		"savanna", "island"};
+	const char *SAMPLE_SEEDS[3] = {"integration-seed", "another-seed", "42"};
+	/* Each biome must cover at least this share of a large sample. */
+	const uint32_t MINIMUM_SHARE_PERMILLE = 20U;
+}
+
+TerrainBiomeValidator::TerrainBiomeValidator()
+{
+}
+
+TerrainBiomeValidator::TerrainBiomeValidator(
+	const TerrainBiomeValidator &other)
+	: IValidator(other)
+{
+	*this = other;
+}
+
+TerrainBiomeValidator::~TerrainBiomeValidator()
+{
+}
+
+TerrainBiomeValidator &TerrainBiomeValidator::operator=(
+	const TerrainBiomeValidator &other)
+{
+	(void)other;
+	return (*this);
+}
+
+/* The world must contain every built-in biome in real proportion, for several
+ * seeds, over an area much larger than the 5,000,000 block requirement's
+ * smallest interpretation of a "region". */
+int TerrainBiomeValidator::validate_distribution(
+	const voxel_generation_config &config)
+{
+	for (const char *seed : SAMPLE_SEEDS)
+	{
+		uint32_t counts[VOXEL_BIOME_DEFAULT_COUNT] = {};
+		uint32_t total = 0U;
+		uint32_t distinct = 0U;
+
+		for (int32_t z_index = -200; z_index < 200; ++z_index)
+			for (int32_t x_index = -200; x_index < 200; ++x_index)
+			{
+				const uint32_t biome = voxel_get_biome_index(config,
+						x_index * 160, z_index * 160, seed);
+
+				if (biome >= VOXEL_BIOME_DEFAULT_COUNT)
+				{
+					std::fprintf(stderr,
+						"biomes: seed=%s selected biome %u out of range\n",
+						seed, biome);
+					return (1);
+				}
+				counts[biome] += 1U;
+				total += 1U;
+			}
+		for (uint32_t biome = 0U; biome < VOXEL_BIOME_DEFAULT_COUNT; ++biome)
+		{
+			const uint32_t permille = counts[biome] * 1000U / total;
+
+			if (counts[biome] != 0U)
+				distinct += 1U;
+			if (permille < MINIMUM_SHARE_PERMILLE)
+			{
+				std::fprintf(stderr, "biomes: seed=%s %s covers only %u.%u%% "
+					"(minimum %u.%u%%)\n", seed, BIOME_NAMES[biome],
+					permille / 10U, permille % 10U,
+					MINIMUM_SHARE_PERMILLE / 10U,
+					MINIMUM_SHARE_PERMILLE % 10U);
+				return (1);
+			}
+		}
+		if (distinct < 5U)
+			return (1);
+	}
+	return (0);
+}
+
+/* "Unique geography, elevation, vegetation": no two biomes may share the same
+ * height profile, block palette and tree set. */
+int TerrainBiomeValidator::validate_distinct_definitions(
+	const voxel_generation_config &config)
+{
+	for (uint32_t first = 0U; first < VOXEL_BIOME_DEFAULT_COUNT; ++first)
+		for (uint32_t second = first + 1U; second < VOXEL_BIOME_DEFAULT_COUNT;
+			++second)
+		{
+			const voxel_biome_definition &a = config.biomes[first];
+			const voxel_biome_definition &b = config.biomes[second];
+			const bool same_profile = a.profile.surface_height
+				== b.profile.surface_height
+				&& a.profile.height_variation == b.profile.height_variation;
+			const bool same_palette = a.surface_block_id == b.surface_block_id
+				&& a.subsurface_block_id == b.subsurface_block_id
+				&& a.deep_block_id == b.deep_block_id;
+			const bool same_trees = a.tree_template_count
+					== b.tree_template_count
+				&& std::memcmp(a.tree_template_indices,
+					b.tree_template_indices,
+					sizeof(uint32_t) * a.tree_template_count) == 0
+				&& a.tree_chance_percent == b.tree_chance_percent;
+
+			if (same_palette && (same_profile || same_trees))
+			{
+				std::fprintf(stderr, "biomes: %s and %s are not distinct "
+					"(profile=%d palette=%d trees=%d)\n", BIOME_NAMES[first],
+					BIOME_NAMES[second], same_profile, same_palette,
+					same_trees);
+				return (1);
+			}
+		}
+	/* Elevation: the surface heights must actually spread out. */
+	int32_t lowest = config.biomes[0].profile.surface_height;
+	int32_t highest = lowest;
+
+	for (uint32_t biome = 1U; biome < VOXEL_BIOME_DEFAULT_COUNT; ++biome)
+	{
+		if (config.biomes[biome].profile.surface_height < lowest)
+			lowest = config.biomes[biome].profile.surface_height;
+		if (config.biomes[biome].profile.surface_height > highest)
+			highest = config.biomes[biome].profile.surface_height;
+	}
+	if (highest - lowest < 30)
+	{
+		std::fprintf(stderr, "biomes: elevation range %d..%d is too flat\n",
+			lowest, highest);
+		return (1);
+	}
+	return (0);
+}
+
+/* Players spawn at the origin: it must be ordinary temperate land for every
+ * seed, never open sea, snow, desert or mountains. */
+int TerrainBiomeValidator::validate_spawn(
+	const voxel_generation_config &config)
+{
+	char seed[32];
+
+	for (uint32_t seed_index = 0U; seed_index < 24U; ++seed_index)
+	{
+		std::snprintf(seed, sizeof(seed), "spawn-seed-%u", seed_index);
+		for (int32_t z = -200; z <= 200; z += 25)
+			for (int32_t x = -200; x <= 200; x += 25)
+			{
+				const uint32_t biome = voxel_get_biome_index(config, x, z,
+						seed);
+
+				if (biome != VOXEL_BIOME_PLAINS && biome != VOXEL_BIOME_HILLS)
+				{
+					std::fprintf(stderr, "biomes: seed=%s spawn area (%d,%d) "
+						"is %s, not plains or hills\n", seed, x, z,
+						BIOME_NAMES[biome]);
+					return (1);
+				}
+			}
+	}
+	return (0);
+}
+
+/* The island biome has to produce open sea with land standing in it. */
+int TerrainBiomeValidator::validate_island_has_sea(
+	const voxel_generation_config &config)
+{
+	const char *seed = "integration-seed";
+
+	/* Walk outwards from the origin for the centre of a uniform island area. */
+	for (int32_t radius = 0; radius < 1200; radius += 4)
+		for (int32_t z = -radius; z <= radius; z += 4)
+			for (int32_t x = -radius; x <= radius; x += 4)
+			{
+				bool uniform = true;
+
+				if (x != -radius && x != radius && z != -radius
+					&& z != radius)
+					continue ;
+				for (int32_t dz = -6; dz <= 6 && uniform; dz += 3)
+					for (int32_t dx = -6; dx <= 6 && uniform; dx += 3)
+						if (voxel_get_biome_index(config, (x + dx) * 16,
+								(z + dz) * 16, seed) != VOXEL_BIOME_ISLAND)
+							uniform = false;
+				if (!uniform)
+					continue ;
+				uint32_t water_columns = 0U;
+				uint32_t land_columns = 0U;
+
+				for (int32_t chunk_z = -3; chunk_z <= 3; ++chunk_z)
+					for (int32_t chunk_x = -3; chunk_x <= 3; ++chunk_x)
+					{
+						game_voxel_chunk chunk;
+
+						if (chunk.initialize() != FT_ERR_SUCCESS)
+							return (1);
+						if (voxel_generate_chunk(chunk,
+								(x + chunk_x) * 16, (z + chunk_z) * 16, seed,
+								config) != FT_ERR_SUCCESS)
+						{
+							(void)chunk.destroy();
+							return (1);
+						}
+						for (int32_t local_z = 0; local_z < 16; local_z += 2)
+							for (int32_t local_x = 0; local_x < 16;
+								local_x += 2)
+							{
+								uint32_t top = GAME_VOXEL_AIR_BLOCK;
+
+								for (int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 1;
+									y > 0; --y)
+								{
+									uint32_t block = GAME_VOXEL_AIR_BLOCK;
+
+									if (chunk.read_block(local_x, y, local_z,
+											&block) != FT_ERR_SUCCESS)
+										break ;
+									if (block != GAME_VOXEL_AIR_BLOCK)
+									{
+										top = block;
+										break ;
+									}
+								}
+								if (top == VOXEL_GENERATOR_WATER_BLOCK)
+									water_columns += 1U;
+								else if (top != GAME_VOXEL_AIR_BLOCK)
+									land_columns += 1U;
+							}
+						(void)chunk.destroy();
+					}
+				if (water_columns < 400U || land_columns < 40U)
+				{
+					std::fprintf(stderr, "biomes: island area has water=%u "
+						"land=%u columns; expected open sea with islands\n",
+						water_columns, land_columns);
+					return (1);
+				}
+				return (0);
+			}
+	std::fprintf(stderr, "biomes: no island area found\n");
+	return (1);
+}
+
+int TerrainBiomeValidator::validate() const
+{
+	voxel_generation_config config;
+
+	if (voxel_default_generation_config(config) != FT_ERR_SUCCESS)
+		return (1);
+	if (config.biome_count != VOXEL_BIOME_DEFAULT_COUNT
+		|| validate_distribution(config) != 0
+		|| validate_distinct_definitions(config) != 0
+		|| validate_spawn(config) != 0
+		|| validate_island_has_sea(config) != 0)
+		return (1);
+	std::printf("biomes: ok count=%u each>=%u.%u%% of the world, distinct "
+		"definitions, temperate spawn, island sea\n", config.biome_count,
+		MINIMUM_SHARE_PERMILLE / 10U, MINIMUM_SHARE_PERMILLE % 10U);
+	return (0);
+}

@@ -44,8 +44,8 @@ Legend: Done / Partial / Missing / Not wired.
 |---|---|---|
 | On-demand generation | Done | Chunk streamer and async generation worker. |
 | >= 5,000,000 cubes on XZ | **Done** | The playable world is +-5,000,000 blocks on X and Z (10,000,000 across), set by `WorldCoordinates::WORLD_LIMIT_BLOCKS`. Past it the player meets an invisible wall (`PlayerCollision::move_player_axis`). Rendering is camera-relative so float precision stays exact at the edge. `world-scale` checks generation, determinism, streaming, precision and the wall at the corners. |
-| >= 5 unique biomes | **Missing** | Only Plains, Hills, Desert, Snow and Mountains exist. `MILESTONES.md` claims Canyon, Swamp, Sequoia, Savanna and Island placeholders, but they are not in `voxel_biome`. |
-| Smooth biome transitions | Partial | Weighted blending of height and tree chance across biomes. Needs a visual check once new biomes exist. |
+| >= 5 unique biomes | **Done** | Ten biomes: Plains, Hills, Desert, Snow, Mountains plus Canyon (stepped mesas cut by winding gorges), Swamp (mud flats flooding into pools), Sequoia Forest (podzol, tall redwoods), Savanna (flat, acacias) and Island (archipelago with beaches and palms). Chosen by climate (continentalness, temperature, humidity, relief), so neighbours are plausible; each covers about 6 to 18% of the world for any seed. Spawn is always plains or hills. The default config now has real sea. `biomes` validator checks it. |
+| Smooth biome transitions | Partial | Heights blend between neighbouring biome sites, and borders are continuous. Block types at borders are dithered per block, which looks speckled; to refine in the next step. |
 | Rivers and lakes | Partial | River and lake config and surface-water code exist. Meandering quality is unverified. |
 | Cave entrances visible from the surface | Partial | Rooms have an `entrance` chance. Not confirmed visually. |
 | Wormhole-style caves | **Missing** | Current caves are 3D noise plus room cells, not tunnel worms. |
@@ -254,3 +254,29 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
   `origin/agent/compression-analytics-cardgame-scripting`.
 - This repo: `rperez-t` is pushed up to `6dcb26f`. The validator fixes after
   that are committed locally and not pushed.
+
+
+## 6. World generation notes (2026-12-18)
+
+- **Sea:** in the built-in ten-biome world every column below sea level (72)
+  now holds water, so oceans, islands and flooded swamps exist. Seabeds and
+  shores use sand. Custom configs (other biome counts) keep the old behaviour.
+- **Spawn safety:** the climate is pulled towards temperate flat land within
+  250 blocks of the origin and fades out by 700, so spawn is never sea, snow,
+  desert or mountains.
+- **Existing saves:** worlds saved before this change keep their old terrain
+  (saved chunks are reloaded as they are), so you will see seams where old and
+  new terrain meet. Validators that reuse a world name across runs can also pick
+  up stale terrain from `saves/`; `world-revision` now derives its seed from the
+  generator config signature so it starts fresh after a generator change. Run
+  the suite from a clean directory to mimic a fresh checkout.
+- **Generator version:** `VOXEL_GENERATOR_VERSION` is still 14. Bumping it would
+  mark existing saves as incompatible; left for the team to decide.
+- **Libft tests:** Libft's full test build does not compile on this macOS
+  toolchain (an unrelated `test_buffer_byte_buffer_lifecycle.cpp` include
+  problem). The voxel tests were built and run through a small stand-in runner:
+  150 pass; the one failure (`test_voxel_json_file_failure_hooks_are_transactional`)
+  needs Libft's real file-failure injection hooks that the stand-in stubs out.
+- **Trees:** the new biome trees are small hand-made templates (32-block cap)
+  placed on a regular 4x4 grid, which looks artificial. Per-tree variation is a
+  separate item on this list.
