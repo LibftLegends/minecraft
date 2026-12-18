@@ -1,5 +1,6 @@
 #include "../../src/validators/TerrainBiomeValidator.hpp"
 #include "../../src/chunks/WorldChunkLoader.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -362,6 +363,207 @@ int TerrainBiomeValidator::validate_smooth_transitions(
 	return (0);
 }
 
+/* The ground type of one column: 0 = nothing, 1 = land, 2 = water. */
+static uint8_t biome_validator_column_kind(const std::vector<uint32_t> &blocks,
+	int32_t local_x, int32_t local_z)
+{
+	for (int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 1; y > 0; --y)
+	{
+		const uint32_t block = blocks[(static_cast<std::size_t>(local_z)
+				* GAME_VOXEL_CHUNK_HEIGHT + static_cast<std::size_t>(y))
+			* GAME_VOXEL_CHUNK_WIDTH + static_cast<std::size_t>(local_x)];
+
+		if (block == GAME_VOXEL_AIR_BLOCK || biome_validator_is_vegetation(block))
+			continue ;
+		if (block == VOXEL_GENERATOR_WATER_BLOCK
+			|| block == VOXEL_GENERATOR_ICE_BLOCK)
+			return (2U);
+		return (1U);
+	}
+	return (0U);
+}
+
+/* Players spawn near the origin, so it must be dry land for every seed. */
+int TerrainBiomeValidator::validate_dry_spawn(
+	const voxel_generation_config &config)
+{
+	std::vector<uint32_t> blocks;
+	char seed[32];
+
+	try
+	{
+		blocks.resize(static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
+			* GAME_VOXEL_CHUNK_DEPTH * GAME_VOXEL_CHUNK_HEIGHT);
+	}
+	catch (const std::bad_alloc &)
+	{
+		return (1);
+	}
+	for (uint32_t seed_index = 0U; seed_index < 12U; ++seed_index)
+	{
+		std::snprintf(seed, sizeof(seed), "dry-spawn-seed-%u", seed_index);
+		for (int32_t chunk_z = -4; chunk_z < 4; ++chunk_z)
+			for (int32_t chunk_x = -4; chunk_x < 4; ++chunk_x)
+			{
+				game_voxel_chunk chunk;
+
+				if (chunk.initialize() != FT_ERR_SUCCESS)
+					return (1);
+				if (voxel_generate_chunk(chunk, chunk_x * 16, chunk_z * 16,
+						seed, config) != FT_ERR_SUCCESS
+					|| chunk.copy_blocks(blocks.data(),
+						static_cast<uint32_t>(blocks.size())) != FT_ERR_SUCCESS)
+				{
+					(void)chunk.destroy();
+					return (1);
+				}
+				(void)chunk.destroy();
+				for (int32_t local_z = 0; local_z < 16; ++local_z)
+					for (int32_t local_x = 0; local_x < 16; ++local_x)
+					{
+						const int32_t world_x = chunk_x * 16 + local_x;
+						const int32_t world_z = chunk_z * 16 + local_z;
+
+						if (world_x * world_x + world_z * world_z > 44 * 44)
+							continue ;
+						if (biome_validator_column_kind(blocks, local_x,
+								local_z) != 1U)
+						{
+							std::fprintf(stderr, "biomes: seed=%s has water at "
+								"(%d,%d), next to spawn\n", seed, world_x,
+								world_z);
+							return (1);
+						}
+					}
+			}
+	}
+	return (0);
+}
+
+/* "Lakes and rivers meandering across the world": in a window of the world,
+ * find the connected bodies of water and require both long, thin, river-like
+ * ones and compact, lake-like ones. */
+int TerrainBiomeValidator::validate_rivers_and_lakes(
+	const voxel_generation_config &config)
+{
+	static const int32_t WINDOW_CHUNKS = 60;
+	static const int32_t CELLS = WINDOW_CHUNKS * GAME_VOXEL_CHUNK_WIDTH / 2;
+	const char *seed = "integration-seed";
+	std::vector<uint32_t> blocks;
+	std::vector<uint8_t> water;
+	std::vector<int32_t> label;
+	std::vector<int32_t> stack;
+	uint32_t river_like = 0U;
+	uint32_t lake_like = 0U;
+	int32_t next_label = 0;
+
+	try
+	{
+		blocks.resize(static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
+			* GAME_VOXEL_CHUNK_DEPTH * GAME_VOXEL_CHUNK_HEIGHT);
+		water.assign(static_cast<std::size_t>(CELLS) * CELLS, 0U);
+		label.assign(static_cast<std::size_t>(CELLS) * CELLS, -1);
+	}
+	catch (const std::bad_alloc &)
+	{
+		return (1);
+	}
+	for (int32_t chunk_z = 0; chunk_z < WINDOW_CHUNKS; ++chunk_z)
+		for (int32_t chunk_x = 0; chunk_x < WINDOW_CHUNKS; ++chunk_x)
+		{
+			game_voxel_chunk chunk;
+
+			if (chunk.initialize() != FT_ERR_SUCCESS)
+				return (1);
+			if (voxel_generate_chunk(chunk, (chunk_x - WINDOW_CHUNKS / 2) * 16,
+					(chunk_z - WINDOW_CHUNKS / 2) * 16, seed, config)
+					!= FT_ERR_SUCCESS
+				|| chunk.copy_blocks(blocks.data(),
+					static_cast<uint32_t>(blocks.size())) != FT_ERR_SUCCESS)
+			{
+				(void)chunk.destroy();
+				return (1);
+			}
+			(void)chunk.destroy();
+			for (int32_t local_z = 0; local_z < 16; local_z += 2)
+				for (int32_t local_x = 0; local_x < 16; local_x += 2)
+				{
+					const std::size_t cell = static_cast<std::size_t>(
+							chunk_z * 8 + local_z / 2) * CELLS
+						+ static_cast<std::size_t>(chunk_x * 8 + local_x / 2);
+
+					water[cell] = (biome_validator_column_kind(blocks, local_x,
+							local_z) == 2U) ? 1U : 0U;
+				}
+		}
+	for (int32_t start = 0; start < CELLS * CELLS; ++start)
+	{
+		int32_t min_x = CELLS;
+		int32_t max_x = 0;
+		int32_t min_z = CELLS;
+		int32_t max_z = 0;
+		int32_t area = 0;
+
+		if (water[static_cast<std::size_t>(start)] == 0U
+			|| label[static_cast<std::size_t>(start)] >= 0)
+			continue ;
+		stack.clear();
+		stack.push_back(start);
+		label[static_cast<std::size_t>(start)] = next_label;
+		while (!stack.empty())
+		{
+			const int32_t cell = stack.back();
+			const int32_t cell_x = cell % CELLS;
+			const int32_t cell_z = cell / CELLS;
+			const int32_t neighbours[4][2] = {{cell_x - 1, cell_z},
+				{cell_x + 1, cell_z}, {cell_x, cell_z - 1},
+				{cell_x, cell_z + 1}};
+
+			stack.pop_back();
+			area += 1;
+			min_x = std::min(min_x, cell_x);
+			max_x = std::max(max_x, cell_x);
+			min_z = std::min(min_z, cell_z);
+			max_z = std::max(max_z, cell_z);
+			for (const auto &next : neighbours)
+			{
+				if (next[0] < 0 || next[0] >= CELLS || next[1] < 0
+					|| next[1] >= CELLS)
+					continue ;
+				const std::size_t next_cell = static_cast<std::size_t>(
+						next[1]) * CELLS + static_cast<std::size_t>(next[0]);
+
+				if (water[next_cell] != 0U && label[next_cell] < 0)
+				{
+					label[next_cell] = next_label;
+					stack.push_back(static_cast<int32_t>(next_cell));
+				}
+			}
+		}
+		next_label += 1;
+		/* Cells are two blocks wide. A river is long and thin, a lake is a
+		 * compact blob. */
+		{
+			const int32_t length = std::max(max_x - min_x, max_z - min_z) + 1;
+			const int32_t box_area = (max_x - min_x + 1) * (max_z - min_z + 1);
+
+			if (length >= 90 && area * 100 < box_area * 30)
+				river_like += 1U;
+			else if (area >= 150 && length <= 90
+				&& area * 100 >= box_area * 40)
+				lake_like += 1U;
+		}
+	}
+	if (river_like == 0U || lake_like == 0U)
+	{
+		std::fprintf(stderr, "biomes: found %u river-like and %u lake-like "
+			"water bodies; expected at least one of each\n", river_like,
+			lake_like);
+		return (1);
+	}
+	return (0);
+}
+
 int TerrainBiomeValidator::validate() const
 {
 	voxel_generation_config config;
@@ -373,10 +575,12 @@ int TerrainBiomeValidator::validate() const
 		|| validate_distinct_definitions(config) != 0
 		|| validate_spawn(config) != 0
 		|| validate_island_has_sea(config) != 0
-		|| validate_smooth_transitions(config) != 0)
+		|| validate_smooth_transitions(config) != 0
+		|| validate_dry_spawn(config) != 0
+		|| validate_rivers_and_lakes(config) != 0)
 		return (1);
 	std::printf("biomes: ok count=%u each>=%u.%u%% of the world, distinct "
-		"definitions, temperate spawn, island sea, cliff-free borders\n", config.biome_count,
+		"definitions, temperate spawn, island sea, cliff-free borders, dry spawn, rivers and lakes\n", config.biome_count,
 		MINIMUM_SHARE_PERMILLE / 10U, MINIMUM_SHARE_PERMILLE % 10U);
 	return (0);
 }

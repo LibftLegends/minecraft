@@ -20,6 +20,8 @@ class TerrainBiomeValidator : public IValidator
 	static int validate_spawn(const voxel_generation_config &config);
 	static int validate_island_has_sea(const voxel_generation_config &config);
 	static int validate_smooth_transitions(const voxel_generation_config &config);
+	static int validate_dry_spawn(const voxel_generation_config &config);
+	static int validate_rivers_and_lakes(const voxel_generation_config &config);
 
   public:
 	TerrainBiomeValidator();

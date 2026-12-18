@@ -46,7 +46,7 @@ Legend: Done / Partial / Missing / Not wired.
 | >= 5,000,000 cubes on XZ | **Done** | The playable world is +-5,000,000 blocks on X and Z (10,000,000 across), set by `WorldCoordinates::WORLD_LIMIT_BLOCKS`. Past it the player meets an invisible wall (`PlayerCollision::move_player_axis`). Rendering is camera-relative so float precision stays exact at the edge. `world-scale` checks generation, determinism, streaming, precision and the wall at the corners. |
 | >= 5 unique biomes | **Done** | Ten biomes: Plains, Hills, Desert, Snow, Mountains plus Canyon (stepped mesas cut by winding gorges), Swamp (mud flats flooding into pools), Sequoia Forest (podzol, tall redwoods), Savanna (flat, acacias) and Island (archipelago with beaches and palms). Chosen by climate (continentalness, temperature, humidity, relief), so neighbours are plausible; each covers about 6 to 18% of the world for any seed. Spawn is always plains or hills. The default config now has real sea. `biomes` validator checks it. |
 | Smooth biome transitions | **Done** | Heights blend by distance to neighbouring biome sites; block types at borders are chosen from smooth noise, so a border is wavy patches instead of salt and pepper. Measured over 520,000 columns on 13 lines across the world: at 1,814 biome-border crossings no step is above 4 blocks and the steepest step anywhere is 11 (a canyon terrace riser). The `biomes` validator checks this on a sample. |
-| Rivers and lakes | Partial | River and lake config and surface-water code exist. Meandering quality is unverified. |
+| Rivers and lakes | **Done** | Rivers and lakes are carved into the terrain and the sea fill floods them. Rivers follow warped noise contours, so they meander and run on as continuous channels of an even width (main rivers about 14 blocks, branches about 7), flow into the sea, and fade out in the highlands. Lakes are round bowls. Spawn is always dry. The `biomes` validator checks for long thin river-like and compact lake-like water bodies and a dry spawn. |
 | Cave entrances visible from the surface | Partial | Rooms have an `entrance` chance. Not confirmed visually. |
 | Wormhole-style caves | **Missing** | Current caves are 3D noise plus room cells, not tunnel worms. |
 | Ore clusters | Done | `voxel_place_ore_vein` with depth ranges and per-rule vein sizes. |
@@ -280,3 +280,7 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
 - **Trees:** the new biome trees are small hand-made templates (32-block cap)
   placed on a regular 4x4 grid, which looks artificial. Per-tree variation is a
   separate item on this list.
+- **Rivers and lakes:** carved in `voxel_apply_waterways` for the built-in world.
+  The old river and lake fill (which only flooded existing dips) is now unused
+  there. Within 48 blocks of the origin terrain is lifted to at least 3 blocks
+  above the sea (easing back by 128), so the spawn point is dry.
