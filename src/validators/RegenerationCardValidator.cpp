@@ -86,13 +86,30 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 		return (fail_stage("restored-earlier-epoch-rejection"));
 	try
 	{
+		/* Derive a v5 snapshot from a current one by dropping what later
+		 * versions added. This fixture session has no play, draw, discard or
+		 * choice entries and exactly one expiry entry, so the differences are
+		 * the v7 action session ID after the manifest hash, the v6 expiry
+		 * section, and the v10 choice-cache section (an empty count). The two
+		 * tail sections are written in that order, just before the checksum. */
+		const std::size_t checksum_bytes = 8U;
+		const std::size_t expiry_section_bytes = 4U + 8U + 8U + 8U + 4U;
+		const std::size_t empty_choice_section_bytes = 4U;
+		const std::size_t removed_tail_bytes = expiry_section_bytes
+			+ empty_choice_section_bytes;
+		const std::size_t action_session_id_offset = 20U;
+
 		legacy_snapshot = snapshot;
-		if (legacy_snapshot.size() < 40U)
-			return (1);
-		legacy_snapshot.erase(legacy_snapshot.end() - 40,
-			legacy_snapshot.end() - 8);
-		legacy_snapshot.erase(legacy_snapshot.begin() + 20,
-			legacy_snapshot.begin() + 28);
+		if (legacy_snapshot.size() < removed_tail_bytes + checksum_bytes
+			+ action_session_id_offset + 8U)
+			return (fail_stage("legacy-v5-fixture-size"));
+		legacy_snapshot.erase(legacy_snapshot.end()
+			- static_cast<std::ptrdiff_t>(removed_tail_bytes + checksum_bytes),
+			legacy_snapshot.end() - static_cast<std::ptrdiff_t>(checksum_bytes));
+		legacy_snapshot.erase(legacy_snapshot.begin()
+			+ static_cast<std::ptrdiff_t>(action_session_id_offset),
+			legacy_snapshot.begin()
+			+ static_cast<std::ptrdiff_t>(action_session_id_offset + 8U));
 		legacy_snapshot[4U] = 5U;
 		legacy_snapshot[5U] = 0U;
 		legacy_snapshot[6U] = 0U;
@@ -106,10 +123,6 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 	{
 		return (1);
 	}
-	/* The v5 fixture is derived from a current snapshot by cutting fixed
-	 * byte ranges, which matched the v6 layout. The snapshot format has
-	 * since grown (CARD_SESSION_SERIAL_VERSION is now higher), so this
-	 * fixture needs regenerating from a real v5 writer. */
 	if (restored->destroy() != FT_ERR_SUCCESS
 		|| restored->restore_snapshot(legacy_snapshot.data(),
 			legacy_snapshot.size()) != FT_ERR_SUCCESS)
@@ -616,13 +629,15 @@ static int32_t regeneration_card_validate_physical_item_import(void)
 				legacy_source_snapshot);
 		if (error_code == FT_ERR_SUCCESS)
 		{
-			if (legacy_source_snapshot.size() < 12U)
+			if (legacy_source_snapshot.size() < 16U)
 				error_code = FT_ERR_INVALID_STATE;
 			else
 			{
-				/* Strip the empty v6 expiry-cache count before deriving v1. */
+				/* Strip the empty v6 expiry-cache count and the empty v10
+				 * choice-cache count (4 bytes each, written in that order
+				 * before the checksum) before deriving v1. */
 				legacy_source_snapshot.erase(
-					legacy_source_snapshot.end() - 12,
+					legacy_source_snapshot.end() - 16,
 					legacy_source_snapshot.end() - 8);
 				regeneration_card_snapshot_write_u64(
 					legacy_source_snapshot.data(),
