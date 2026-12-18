@@ -18,15 +18,19 @@ clean build and `make test`.
 - Fixed 2026-12-18: `.gitmodules` now has
   `branch = agent/compression-analytics-cardgame-scripting` (it was `main`).
   `tools/update_libft.sh` and `update_libft.cmd` read the branch from there, so
-  `--remote` no longer moves Libft back to the older `main`. This `.gitmodules`
-  change is uncommitted. Your teammate must pull it, then run
-  `git submodule sync -- Libft`.
+  `--remote` no longer moves Libft back to the older `main`. Your teammate must
+  pull it, then run `git submodule sync -- Libft`.
 - Libft's `origin` now matches `.gitmodules`
   (`git@github.com:LibftLegends/Libft.git`). It was `https://github.com/Adyem/Libft`.
   `git ls-remote` over SSH works.
 - Open decision: when the agent branch is merged into Libft `main`, point
   `.gitmodules` back at `main`.
-- Baseline build and `make test` results: see section 5 (pending).
+- Libft fixes are committed locally as `13f4dbd8` on Libft's agent branch, and
+  this repo's `cba46b3` bumps the pointer to it. **Neither is pushed.** Push
+  Libft first, then this repo. Otherwise the pointer references a commit that
+  doesn't exist on the remote and a fresh clone breaks.
+- Baseline build and tests: see section 5. The build passes on macOS; Linux is
+  unverified; 3 validators still fail.
 - All findings below were checked against the recorded commit (`72d1f97c`).
 
 ## 1. Mandatory part
@@ -134,7 +138,8 @@ The subject only evaluates bonus if the mandatory part is perfect.
    mandatory items (fog, clouds, SSAO, audio, AI) are small by comparison.
 2. **Stale docs.** The `MILESTONES.md` checkboxes don't match the code (only M0
    is checked). It references `remaining.md`, which didn't exist until now. The
-   README and roadmap say in places that no builds or tests were run.
+   README and roadmap say in places that no builds or tests were run. They had
+   not been: the build was broken under clang and 3 validators fail (section 5).
 3. **Crash disqualification.** Any crash fails the project, so `make test`
    needs to pass before trusting the current state.
 4. **Naming.** The binary and Makefile still use `ft_vox`.
@@ -182,23 +187,40 @@ C++, so the Linux build was probably already clean. The repo and Libft changes:
   macOS ships 3.81, which silently skipped it. A `write_response_file`
   fallback uses the shell on 3.81. Make 4+ behavior is unchanged.
 
-### Tests: `gmake -j6 test` builds, 2 validators fail (`validate-all: failures=2`)
+### Tests: `--validate-all` builds, 3 validators still fail
 
 Passing: collision, block-edit, camera-interaction, visible-distance
 (`required=160`), terrain-determinism, world-scale, terrain-caves,
-world-revision, item-catalog, world-items, transaction-journal, async-worldgen.
+item-catalog, world-items, transaction-journal, async-worldgen.
 
-Failing (runtime behavior, not build issues):
+Fixed: the `regeneration-cards` expiry test expected any changed epoch to be
+rejected. The current contract (host clock, `RegenerationCardSession.cpp`
+comment and roadmap) is that a later retry replays the first result and only an
+earlier epoch is rejected. The test now checks that, including after restore.
 
-- `regeneration-cards`: "sequenced choice expiry stage=changed-epoch-rejection
-  failed".
-- `lighting-harness`: 5 of 22 scenarios fail: `simultaneous-opposite-border-edits`
-  (error 7), `emissive-level-7`, `emissive-level-15`, `latency-gates` (error 59),
-  `publication-invariants` (error -3). Edits time out; for some ids
-  `scanned=0` and no light or mesh frame is ever produced.
+Still failing (runtime behavior, not build issues). Four runs in a row:
 
-I believe the casts are value-preserving, so these failures should predate them.
-I did not confirm with an A/B run, since the original code doesn't compile here.
+- `regeneration-cards`, stage `legacy-v5-restore`: the "v5" snapshot fixture is
+  made by cutting fixed byte ranges from a current snapshot, which matched the
+  v6 layout. The format is now v10+, so the fixture is no longer a valid v5
+  snapshot. It needs regenerating from a real v5 writer. This is not shown to
+  be a product bug.
+- `lighting-harness`: the same 5 of 22 scenarios fail every run:
+  `simultaneous-opposite-border-edits` (error 7), `emissive-level-7`,
+  `emissive-level-15`, `latency-gates` (error 59) and `publication-invariants`
+  (error -3). Edits time out (`light_input` is ahead of `light_version`), and
+  in some cases `scanned=0` and no light or mesh frame is ever produced. This
+  looks like a real bug in the light/mesh publication path, not a build issue.
+- `world-revision` is flaky (failed in 3 of 4 runs, passed in the first):
+  the Volatile Stabilizer fixture scans a fixed window for a dirt or grass
+  planting site after the streamer settles. Which chunks are loaded then varies
+  between runs, so it fails at `paper-reed-find-dry-site` or
+  `wheat-seed-find-chunk` (`FT_ERR_NOT_FOUND`). The fixture needs to wait for
+  or load those chunks explicitly.
+
+The casts in this section's fixes are value-preserving, so these failures
+should predate them. I did not confirm with an A/B run, since the original
+code doesn't compile here.
 
 ### Not verified: Linux
 
@@ -218,10 +240,13 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
 
 (The copy keeps Linux objects out of your macOS `build/` directories.)
 
-### Uncommitted state to resolve
+### Commit and push state
 
-`git status` shows changes in this repo (sources, `Makefile`, `.gitmodules`)
-and inside the Libft submodule (3 files above). The Libft edits are only in
-your working tree. To share them they must be committed and pushed to Libft's
-`agent/compression-analytics-cardgame-scripting` branch, and the submodule
-pointer bumped here. Until then a fresh clone will not build on macOS.
+- Libft: `13f4dbd8` ("Fix clang sign-conversion warnings and macOS release
+  link") is committed locally on `agent/compression-analytics-cardgame-scripting`,
+  1 commit ahead of `origin`. **Not pushed.** Pushing was blocked by the
+  auto-mode permission check and needs your approval.
+- This repo: `cba46b3` (build fixes, Makefile, `.gitmodules`, pointer bump to
+  `13f4dbd8`, `remaining.md`) is committed on `rperez-t`. **Not pushed.**
+  Push only after Libft is pushed.
+- Until both are pushed, a fresh clone will not build on macOS.

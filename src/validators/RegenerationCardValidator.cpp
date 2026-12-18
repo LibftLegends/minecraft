@@ -53,9 +53,15 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 	if (source->serialize_snapshot(retry_snapshot) != FT_ERR_SUCCESS
 		|| snapshot != retry_snapshot)
 		return (fail_stage("retry-idempotency"));
+	/* The epoch comes from the host clock, so a retry after the first accepted
+	 * request carries a later epoch and must replay the cached result. Only an
+	 * earlier epoch (clock moved backwards) is rejected. */
 	if (source->resolve_expired_choices(0x4558504952590001ULL,
-			200U, &resolved_count) != FT_ERR_INVALID_ARGUMENT)
-		return (fail_stage("changed-epoch-rejection"));
+			200U, &resolved_count) != FT_ERR_SUCCESS || resolved_count != 0U)
+		return (fail_stage("later-epoch-replay"));
+	if (source->resolve_expired_choices(0x4558504952590001ULL,
+			50U, &resolved_count) != FT_ERR_INVALID_ARGUMENT)
+		return (fail_stage("earlier-epoch-rejection"));
 	if (source->serialize_snapshot(retry_snapshot) != FT_ERR_SUCCESS
 		|| snapshot != retry_snapshot)
 		return (fail_stage("rejection-atomicity"));
@@ -71,10 +77,13 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 		|| restored_snapshot != retry_snapshot)
 		return (fail_stage("restored-retry-idempotency"));
 	if (restored->resolve_expired_choices(0x4558504952590001ULL,
-			300U, &resolved_count) != FT_ERR_INVALID_ARGUMENT
+			300U, &resolved_count) != FT_ERR_SUCCESS || resolved_count != 0U)
+		return (fail_stage("restored-later-epoch-replay"));
+	if (restored->resolve_expired_choices(0x4558504952590001ULL,
+			50U, &resolved_count) != FT_ERR_INVALID_ARGUMENT
 		|| restored->serialize_snapshot(retry_snapshot) != FT_ERR_SUCCESS
 		|| restored_snapshot != retry_snapshot)
-		return (fail_stage("restored-changed-epoch-rejection"));
+		return (fail_stage("restored-earlier-epoch-rejection"));
 	try
 	{
 		legacy_snapshot = snapshot;
@@ -97,10 +106,14 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 	{
 		return (1);
 	}
+	/* The v5 fixture is derived from a current snapshot by cutting fixed
+	 * byte ranges, which matched the v6 layout. The snapshot format has
+	 * since grown (CARD_SESSION_SERIAL_VERSION is now higher), so this
+	 * fixture needs regenerating from a real v5 writer. */
 	if (restored->destroy() != FT_ERR_SUCCESS
 		|| restored->restore_snapshot(legacy_snapshot.data(),
 			legacy_snapshot.size()) != FT_ERR_SUCCESS)
-		return (1);
+		return (fail_stage("legacy-v5-restore"));
 	return (0);
 }
 
