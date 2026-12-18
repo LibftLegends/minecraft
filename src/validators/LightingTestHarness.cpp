@@ -3875,7 +3875,7 @@ int LightingTestHarness::validate_stress(uint32_t edit_count,
 			std::fprintf(stderr,
 				"[Validator] lighting-%s: progress edits=%u/%u "
 				"frame=" FT_UINT64_DECIMAL_FORMAT " queue=%zu "
-				"interactive=%zu active=%zu stale=" FT_UINT64_DECIMAL_FORMAT " scanned=" FT_UINT64_DECIMAL_FORMAT "\n",
+				"interactive=%zu active=%zu stale=%zu scanned=" FT_UINT64_DECIMAL_FORMAT "\n",
 				report_suffix, index + 1U, edit_count, frame,
 				diagnostics.remesh_priority_queue_depth,
 				diagnostics.interactive_remesh_queue_depth,

@@ -773,7 +773,7 @@ int RendererPublicationValidator::validate() const
 	{
 		std::fprintf(stderr,
 			"renderer-publication: initial uploaded mesh has no light "
-			"chunk=(%d,%d) vertices=%zu min=%u max=%u nonzero=%zu\n",
+			"chunk=(%d,%d) vertices=" FT_UINT64_DECIMAL_FORMAT " min=%u max=%u nonzero=%zu\n",
 			chunk->chunk_x, chunk->chunk_z, chunk->mesh.vertices.size(),
 			static_cast<unsigned int>(mesh_light_minimum),
 			static_cast<unsigned int>(mesh_light_maximum), mesh_light_nonzero);

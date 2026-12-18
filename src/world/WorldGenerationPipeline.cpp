@@ -256,7 +256,7 @@ int32_t WorldGenerationPipeline::submit_generation(uint64_t request_id,
 		#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
 			std::fprintf(stderr,
 				"[WorldGen] submit generation rejected initialized=%d stopping=%d "
-				"epoch=%ju queued=%zu active=%zu\n",
+				"epoch=" FT_UINT64_DECIMAL_FORMAT " queued=%zu active=%zu\n",
 				this->initialized_ ? 1 : 0, this->stopping_ ? 1 : 0,
 				this->pipeline_epoch_.load(),
 				this->requests_.size(), this->active_requests_.load());
@@ -404,7 +404,7 @@ int32_t WorldGenerationPipeline::submit_remesh(uint64_t request_id,
 		#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
 			std::fprintf(stderr,
 				"[WorldGen] submit remesh rejected initialized=%d stopping=%d "
-				"epoch=%ju queued=%zu active=%zu\n",
+				"epoch=" FT_UINT64_DECIMAL_FORMAT " queued=%zu active=%zu\n",
 				this->initialized_ ? 1 : 0, this->stopping_ ? 1 : 0,
 				this->pipeline_epoch_.load(),
 				this->requests_.size(), this->active_requests_.load());

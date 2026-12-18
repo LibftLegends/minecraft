@@ -644,10 +644,10 @@ namespace
 		initialize_sealed_light_snapshot(snapshot);
 		for (int32_t x = 0; x < GAME_VOXEL_CHUNK_WIDTH; ++x)
 		{
-			snapshot.blocks[row + x] = GAME_VOXEL_AIR_BLOCK;
+			snapshot.blocks[row + static_cast<std::size_t>(x)] = GAME_VOXEL_AIR_BLOCK;
 			const int32_t distance = std::min(std::abs(x - removed_x),
 				std::abs(x - surviving_x));
-			snapshot.existing_light[row + x] = voxel_light_pack(0U,
+			snapshot.existing_light[row + static_cast<std::size_t>(x)] = voxel_light_pack(0U,
 				static_cast<uint8_t>(std::max(0, emission - distance)));
 		}
 		snapshot.blocks[row + surviving_x] = emitter;
@@ -693,12 +693,12 @@ namespace
 		{
 			const uint8_t expected = voxel_light_pack(0U,
 				static_cast<uint8_t>(std::max(0, emission - std::abs(x - surviving_x))));
-			if (samples[row + x] != expected)
+			if (samples[row + static_cast<std::size_t>(x)] != expected)
 			{
 				std::fprintf(stderr, "block-edit: surviving emitter mismatch x=%d "
 					"expected=%u actual=%u nodes=" FT_UINT64_DECIMAL_FORMAT "\n",
 					x, static_cast<unsigned int>(expected),
-					static_cast<unsigned int>(samples[row + x]),
+					static_cast<unsigned int>(samples[row + static_cast<std::size_t>(x)]),
 					result->light_scanned_cells);
 				return (ApplicationError::fail("block-edit surviving emitter light", 1));
 			}

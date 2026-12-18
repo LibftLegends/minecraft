@@ -468,7 +468,8 @@ void VoxelRenderer::render_world_software(ft_render_framebuffer &framebuffer,
 		< static_cast<int32_t>(_software_visible_chunk_slots.size());
 		visible_index++)
 	{
-		const int32_t i = _software_visible_chunk_slots[visible_index];
+		const int32_t i = _software_visible_chunk_slots[
+			static_cast<std::size_t>(visible_index)];
 		#if defined(LIBFT_ENABLE_ANALYTICS)
 		timed_chunk = FT_FALSE;
 		if (collect_software_detail != FT_FALSE

@@ -85,11 +85,14 @@ void WorldChunkCandidateScanner::prepare_stream_candidates(WorldChunkStreamer &s
 		while (candidate_index < static_cast<int32_t>(
 				streamer.stream_candidates_.size()))
 		{
-			lookup_index = (streamer.stream_candidates_[candidate_index].offset_z
+			const std::size_t candidate_slot
+				= static_cast<std::size_t>(candidate_index);
+			lookup_index = (streamer.stream_candidates_[candidate_slot].offset_z
 					+ stream_radius) * lookup_width
-				+ streamer.stream_candidates_[candidate_index].offset_x
+				+ streamer.stream_candidates_[candidate_slot].offset_x
 					+ stream_radius;
-			streamer.stream_candidate_lookup_[lookup_index] = candidate_index;
+			streamer.stream_candidate_lookup_[static_cast<std::size_t>(
+				lookup_index)] = candidate_index;
 			candidate_index += 1;
 		}
 	}
@@ -120,10 +123,12 @@ WorldChunkStreamer::StreamCandidate *WorldChunkCandidateScanner::find_stream_can
 	if (lookup_index < 0 || lookup_index >= static_cast<int32_t>(
 			streamer.stream_candidate_lookup_.size()))
 		return (nullptr);
-	candidate_index = streamer.stream_candidate_lookup_[lookup_index];
+	candidate_index = streamer.stream_candidate_lookup_[
+		static_cast<std::size_t>(lookup_index)];
 	if (candidate_index < 0)
 		return (nullptr);
-	return (&streamer.stream_candidates_[candidate_index]);
+	return (&streamer.stream_candidates_[static_cast<std::size_t>(
+		candidate_index)]);
 }
 
 int32_t WorldChunkCandidateScanner::try_load_chunk_at(WorldChunkStreamer &streamer,

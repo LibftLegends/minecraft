@@ -411,7 +411,8 @@ bool WorldVisibilityValidator::validate_height_invariant(const World &world)
 			{
 				std::fprintf(stderr,
 					"mesh-invariant: partition mismatch slot=%d chunk=(%d,%d) "
-					"indices=%zu solid=%zu water=%zu\n", chunk_index,
+					"indices=" FT_UINT64_DECIMAL_FORMAT " solid=" FT_UINT64_DECIMAL_FORMAT
+					" water=" FT_UINT64_DECIMAL_FORMAT "\n", chunk_index,
 					chunk.chunk_x, chunk.chunk_z, chunk.mesh.indices.size(),
 					chunk.mesh.solid_indices.size(),
 					chunk.mesh.water_indices.size());
@@ -445,7 +446,8 @@ bool WorldVisibilityValidator::validate_streamed_mesh_drawability(
 		{
 			std::fprintf(stderr,
 				"drawability-invariant: empty draw payload slot=%d "
-				"chunk=(%d,%d) vertices=%zu solid=%zu water=%zu\n", index,
+				"chunk=(%d,%d) vertices=" FT_UINT64_DECIMAL_FORMAT " solid="
+				FT_UINT64_DECIMAL_FORMAT " water=" FT_UINT64_DECIMAL_FORMAT "\n", index,
 				chunk.chunk_x, chunk.chunk_z, chunk.mesh.vertices.size(),
 				chunk.mesh.solid_indices.size(),
 				chunk.mesh.water_indices.size());

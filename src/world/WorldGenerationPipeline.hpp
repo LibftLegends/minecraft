@@ -196,8 +196,9 @@ class WorldGenerationPipeline
 
 		uint16_t local_y() const noexcept
 		{
-			return (static_cast<uint16_t>(this->encoded[1])
-				| (static_cast<uint16_t>(this->encoded[2]) << 8U));
+			return (static_cast<uint16_t>(
+				static_cast<uint16_t>(this->encoded[1])
+				| (static_cast<uint16_t>(this->encoded[2]) << 8U)));
 		}
 
 		uint8_t local_z() const noexcept

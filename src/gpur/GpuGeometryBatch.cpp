@@ -167,7 +167,7 @@ void GpuGeometryBatch::sync_pending_visible_meshes(const Camera &camera,
 		cursor_index = 0;
 		while (cursor_index < visible_slot_count)
 		{
-			cursor_slot = _visible_chunk_slots[cursor_index];
+			cursor_slot = _visible_chunk_slots[static_cast<std::size_t>(cursor_index)];
 			if (cursor_slot >= 0 && cursor_slot < world.chunk_count
 				&& cursor_slot == _visible_upload_cursor_slot
 				&& world.chunks[cursor_slot].chunk_x
@@ -186,7 +186,7 @@ void GpuGeometryBatch::sync_pending_visible_meshes(const Camera &camera,
 			int32_t index = 0;
 			while (index < visible_slot_count)
 			{
-				const int32_t slot = _visible_chunk_slots[index];
+				const int32_t slot = _visible_chunk_slots[static_cast<std::size_t>(index)];
 				if (slot >= 0 && slot < world.chunk_count)
 				{
 					const WorldChunk &chunk = world.chunks[slot];
@@ -214,7 +214,8 @@ void GpuGeometryBatch::sync_pending_visible_meshes(const Camera &camera,
 		int32_t pending_index = 0;
 		while (pending_index < visible_slot_count)
 		{
-			const int32_t pending_slot = _visible_chunk_slots[pending_index];
+			const int32_t pending_slot = _visible_chunk_slots[
+				static_cast<std::size_t>(pending_index)];
 			if (pending_slot >= 0 && pending_slot < world.chunk_count)
 			{
 				const WorldChunk &pending_chunk = world.chunks[pending_slot];
@@ -268,7 +269,8 @@ void GpuGeometryBatch::sync_pending_visible_meshes(const Camera &camera,
 	{
 		const int32_t visible_index = (visible_start + visible_offset)
 			% visible_slot_count;
-		const int32_t slot = _visible_chunk_slots[visible_index];
+		const int32_t slot = _visible_chunk_slots[
+			static_cast<std::size_t>(visible_index)];
 		if (slot < 0 || slot >= world.chunk_count)
 		{
 			_visibility_cache_valid = false;
@@ -374,7 +376,7 @@ void GpuGeometryBatch::sync_pending_visible_meshes(const Camera &camera,
 							minimum_light = 0U;
 						std::fprintf(stderr,
 							"[Analytics][Render] upload_light chunk=(%d,%d) "
-							"vertices=%zu min=%u max=%u nonzero=%zu\n",
+							"vertices=" FT_UINT64_DECIMAL_FORMAT " min=%u max=%u nonzero=%zu\n",
 							chunk.chunk_x, chunk.chunk_z,
 							chunk.mesh.vertices.size(),
 							static_cast<unsigned int>(minimum_light),
@@ -426,8 +428,8 @@ void GpuGeometryBatch::sync_pending_visible_meshes(const Camera &camera,
 	if (visible_slot_count > 0)
 	{
 		_visible_upload_cursor_slot = _visible_chunk_slots[
-			(visible_start + visible_offset - 1 + visible_slot_count)
-			% visible_slot_count];
+			static_cast<std::size_t>((visible_start + visible_offset - 1
+				+ visible_slot_count) % visible_slot_count)];
 		if (_visible_upload_cursor_slot >= 0
 			&& _visible_upload_cursor_slot < world.chunk_count)
 		{
@@ -469,6 +471,7 @@ void GpuGeometryBatch::collect(const Camera &camera, const World &world,
 	#if defined(DEBUG)
 	const bool collect_diagnostics = (++_analytics_collect_frame % 120U == 0U);
 	#else
+	(void)_analytics_collect_frame;
 	constexpr bool collect_diagnostics = false;
 	#endif
 	_analytics_collect_diagnostics = collect_diagnostics;
@@ -741,8 +744,8 @@ void GpuGeometryBatch::collect(const Camera &camera, const World &world,
 		while (deferred_index
 			< static_cast<int32_t>(_visible_chunk_slots.size()))
 		{
-			const int32_t deferred_slot =
-				_visible_chunk_slots[deferred_index];
+			const int32_t deferred_slot = _visible_chunk_slots[
+				static_cast<std::size_t>(deferred_index)];
 			if (deferred_slot >= 0 && deferred_slot < world.chunk_count)
 			{
 				const WorldChunk &deferred_chunk = world.chunks[deferred_slot];
@@ -757,8 +760,10 @@ void GpuGeometryBatch::collect(const Camera &camera, const World &world,
 					{
 						std::fprintf(stderr,
 							"[Analytics][Render] deferred visible chunk slot=%d "
-							"chunk=(%d,%d) voxel=%llu mesh=%llu vertices=%zu "
-							"solid=%zu water=%zu\n", deferred_slot,
+							"chunk=(%d,%d) voxel=%llu mesh=%llu vertices="
+							FT_UINT64_DECIMAL_FORMAT " solid="
+							FT_UINT64_DECIMAL_FORMAT " water="
+							FT_UINT64_DECIMAL_FORMAT "\n", deferred_slot,
 							deferred_chunk.chunk_x, deferred_chunk.chunk_z,
 							static_cast<unsigned long long>(
 								deferred_chunk.voxel_revision),
