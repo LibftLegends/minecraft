@@ -261,6 +261,20 @@ bool PlayerCollision::move_player_axis(Camera *camera, const World &world,
 	if (!ignore_revision_barriers)
 		resolve_revision_barrier_collision(world, axis, delta, camera->x,
 			camera->z, next_x, next_z, collided);
+	/* Invisible wall at the edge of the playable world. */
+	if (axis == 0 || axis == 2)
+	{
+		const double	wall_x = WorldCoordinates::clamp_to_world(next_x,
+				PlayerGeometry::PLAYER_HALF_WIDTH);
+		const double	wall_z = WorldCoordinates::clamp_to_world(next_z,
+				PlayerGeometry::PLAYER_HALF_WIDTH);
+
+		if (wall_x < next_x || wall_x > next_x || wall_z < next_z
+			|| wall_z > next_z)
+			collided = true;
+		next_x = wall_x;
+		next_z = wall_z;
+	}
 	camera->x = next_x;
 	camera->y = next_y;
 	camera->z = next_z;

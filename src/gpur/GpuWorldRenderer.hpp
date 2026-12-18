@@ -69,6 +69,8 @@ class GpuWorldRenderer
 	GLint _u_shadow_y;
 	GLint _u_shadow_alpha;
 	GLint _u_barrier_mvp;
+	GLint _u_barrier_origin_whole;
+	GLint _u_barrier_origin_fraction;
 	uint64_t _barrier_selection_revision;
 	bool _barrier_geometry_valid;
 	std::vector<float> _barrier_vertices;
@@ -81,7 +83,8 @@ class GpuWorldRenderer
 	void draw_crosshair() const;
 	void draw_player_shadow(const Camera &camera, const World &world,
 		const float *mvp);
-	void draw_revision_barriers(const World &world, const float *mvp);
+	void draw_revision_barriers(const Camera &camera, const World &world,
+		const float *mvp);
 
 	static bool compile_shader_from_file(ft_gpu_shader &shader,
 		const char *vert_path, const char *frag_path);

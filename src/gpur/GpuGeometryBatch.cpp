@@ -1,4 +1,5 @@
 #include "../../src/gpur/GpuGeometryBatch.hpp"
+#include "../../src/gpur/GpuMvpBuilder.hpp"
 #include "../../src/diagnostics/RuntimeAnalytics.hpp"
 #include <algorithm>
 
@@ -842,7 +843,7 @@ void GpuGeometryBatch::collect(const Camera &camera, const World &world,
 }
 
 void GpuGeometryBatch::flush_solid(GLuint, GLint u_mvp, GLint u_chunk_offset,
-	const float mvp[16], GpuTextureAtlas &atlas)
+	const float mvp[16], const Camera &camera, GpuTextureAtlas &atlas)
 {
 	float	chunk_offset[3];
 #if defined(LIBFT_ENABLE_ANALYTICS)
@@ -856,9 +857,9 @@ void GpuGeometryBatch::flush_solid(GLuint, GLint u_mvp, GLint u_chunk_offset,
 	atlas.bind(0);
 	for (int32_t slot : _visible_chunk_slots)
 	{
-		chunk_offset[0] = static_cast<float>(_chunk_world_x[slot]);
-		chunk_offset[1] = 0.0f;
-		chunk_offset[2] = static_cast<float>(_chunk_world_z[slot]);
+		GpuMvpBuilder::relative_offset(chunk_offset,
+			static_cast<double>(_chunk_world_x[slot]), 0.0,
+			static_cast<double>(_chunk_world_z[slot]), camera);
 		glUniform3fv(u_chunk_offset, 1, chunk_offset);
 		_chunk_meshes[slot].draw_solid();
 #if defined(LIBFT_ENABLE_ANALYTICS)
@@ -880,7 +881,7 @@ void GpuGeometryBatch::flush_solid(GLuint, GLint u_mvp, GLint u_chunk_offset,
 }
 
 void GpuGeometryBatch::flush_water(GLuint, GLint u_mvp, GLint u_chunk_offset,
-	const float mvp[16], GpuTextureAtlas &atlas)
+	const float mvp[16], const Camera &camera, GpuTextureAtlas &atlas)
 {
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	const auto flush_start = std::chrono::steady_clock::now();
@@ -891,7 +892,7 @@ void GpuGeometryBatch::flush_water(GLuint, GLint u_mvp, GLint u_chunk_offset,
 			draw_count += 1U;
 	}
 #endif
-	_water.flush(u_mvp, u_chunk_offset, mvp, atlas, _visible_chunk_slots,
+	_water.flush(u_mvp, u_chunk_offset, mvp, camera, atlas, _visible_chunk_slots,
 		_chunk_meshes, _chunk_world_x, _chunk_world_z);
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	const uint64_t flush_us = static_cast<uint64_t>(

@@ -28,25 +28,11 @@ void GpuMvpBuilder::view_matrix(float view[16], const Camera &camera)
 	double	sy;
 	double	cp;
 	double	sp;
-	double	tx;
-	double	ty;
-	double	tz;
-	double	vx;
-	double	vz;
-	double	vy2;
-	double	vz2;
 
 	cy = std::cos(camera.yaw);
 	sy = std::sin(camera.yaw);
 	cp = std::cos(camera.pitch);
 	sp = std::sin(camera.pitch);
-	tx = -camera.x;
-	ty = -camera.y;
-	tz = -camera.z;
-	vx = tx * cy - tz * sy;
-	vz = tx * sy + tz * cy;
-	vy2 = ty * cp - vz * sp;
-	vz2 = ty * sp + vz * cp;
 	std::memset(view, 0, 16 * sizeof(float));
 	view[0] = static_cast<float>(cy);
 	view[1] = static_cast<float>(-sy * sp);
@@ -56,10 +42,32 @@ void GpuMvpBuilder::view_matrix(float view[16], const Camera &camera)
 	view[8] = static_cast<float>(-sy);
 	view[9] = static_cast<float>(-cy * sp);
 	view[10] = static_cast<float>(cy * cp);
-	view[12] = static_cast<float>(vx);
-	view[13] = static_cast<float>(vy2);
-	view[14] = static_cast<float>(vz2);
 	view[15] = 1.0f;
+}
+
+void GpuMvpBuilder::relative_offset(float out[3], double world_x,
+	double world_y, double world_z, const Camera &camera)
+{
+	out[0] = static_cast<float>(world_x - camera.x);
+	out[1] = static_cast<float>(world_y - camera.y);
+	out[2] = static_cast<float>(world_z - camera.z);
+}
+
+void GpuMvpBuilder::split_origin(float whole[3], float fraction[3],
+	const Camera &camera)
+{
+	const double	position[3] = {camera.x, camera.y, camera.z};
+	double			floor_value;
+	int				axis;
+
+	axis = 0;
+	while (axis < 3)
+	{
+		floor_value = std::floor(position[axis]);
+		whole[axis] = static_cast<float>(floor_value);
+		fraction[axis] = static_cast<float>(position[axis] - floor_value);
+		axis += 1;
+	}
 }
 
 void GpuMvpBuilder::proj_matrix(float proj[16], int width, int height,

@@ -43,7 +43,7 @@ Legend: Done / Partial / Missing / Not wired.
 | Requirement | Status | Notes |
 |---|---|---|
 | On-demand generation | Done | Chunk streamer and async generation worker. |
-| >= 5,000,000 cubes on XZ | Partial | `WorldScaleValidator` passes, but it only samples chunks within +-512 (+-8192 blocks, a 16384-wide span). That is about 268M columns of area, but not 5M blocks of distance. No explicit world-limit handling found. |
+| >= 5,000,000 cubes on XZ | **Done** | The playable world is +-5,000,000 blocks on X and Z (10,000,000 across), set by `WorldCoordinates::WORLD_LIMIT_BLOCKS`. Past it the player meets an invisible wall (`PlayerCollision::move_player_axis`). Rendering is camera-relative so float precision stays exact at the edge. `world-scale` checks generation, determinism, streaming, precision and the wall at the corners. |
 | >= 5 unique biomes | **Missing** | Only Plains, Hills, Desert, Snow and Mountains exist. `MILESTONES.md` claims Canyon, Swamp, Sequoia, Savanna and Island placeholders, but they are not in `voxel_biome`. |
 | Smooth biome transitions | Partial | Weighted blending of height and tree chance across biomes. Needs a visual check once new biomes exist. |
 | Rivers and lakes | Partial | River and lake config and surface-water code exist. Meandering quality is unverified. |
