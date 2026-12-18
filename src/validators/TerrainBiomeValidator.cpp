@@ -2,6 +2,8 @@
 #include "../../src/chunks/WorldChunkLoader.hpp"
 #include <cstdio>
 #include <cstring>
+#include <new>
+#include <vector>
 
 namespace
 {
@@ -246,6 +248,120 @@ int TerrainBiomeValidator::validate_island_has_sea(
 	return (1);
 }
 
+/* Trees, plants and the like do not count towards the ground height. */
+static bool biome_validator_is_vegetation(uint32_t block_id)
+{
+	return ((block_id >= 4U && block_id <= 7U)
+		|| (block_id >= 32U && block_id <= 35U)
+		|| (block_id >= 38U && block_id <= 47U));
+}
+
+/* "Biomes should transition smoothly": walk long lines across the world and
+ * look at the ground height of neighbouring columns. No cliff may stand where
+ * one biome meets another, and steep steps must be rare everywhere. The only
+ * deliberate risers are the canyon's mesa terraces, which stay below the cap. */
+int TerrainBiomeValidator::validate_smooth_transitions(
+	const voxel_generation_config &config)
+{
+	static const int32_t BORDER_STEP_LIMIT = 4;
+	static const int32_t ANY_STEP_LIMIT = 14;
+	static const int32_t LINE_CHUNKS = 500;
+	const char *seed = "integration-seed";
+	uint32_t border_crossings = 0U;
+	std::vector<uint32_t> blocks;
+
+	try
+	{
+		blocks.resize(static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
+			* GAME_VOXEL_CHUNK_DEPTH * GAME_VOXEL_CHUNK_HEIGHT);
+	}
+	catch (const std::bad_alloc &)
+	{
+		return (1);
+	}
+	for (int32_t line = -3; line <= 3; ++line)
+	{
+		const int32_t world_z = line * 1700 + 3;
+		const int32_t chunk_z = (world_z >= 0)
+			? world_z / GAME_VOXEL_CHUNK_DEPTH
+			: -((-world_z + GAME_VOXEL_CHUNK_DEPTH - 1)
+				/ GAME_VOXEL_CHUNK_DEPTH);
+		const int32_t local_z = world_z - chunk_z * GAME_VOXEL_CHUNK_DEPTH;
+		int32_t previous_height = -1;
+		uint32_t previous_biome = 0U;
+
+		for (int32_t chunk_x = -LINE_CHUNKS / 2; chunk_x < LINE_CHUNKS / 2;
+			++chunk_x)
+		{
+			game_voxel_chunk chunk;
+
+			if (chunk.initialize() != FT_ERR_SUCCESS)
+				return (1);
+			if (voxel_generate_chunk(chunk, chunk_x * GAME_VOXEL_CHUNK_WIDTH,
+					chunk_z * GAME_VOXEL_CHUNK_DEPTH, seed, config)
+					!= FT_ERR_SUCCESS
+				|| chunk.copy_blocks(blocks.data(),
+					static_cast<uint32_t>(blocks.size())) != FT_ERR_SUCCESS)
+			{
+				(void)chunk.destroy();
+				return (1);
+			}
+			(void)chunk.destroy();
+			for (int32_t local_x = 0; local_x < GAME_VOXEL_CHUNK_WIDTH;
+				++local_x)
+			{
+				int32_t height = 0;
+				const int32_t world_x = chunk_x * GAME_VOXEL_CHUNK_WIDTH
+					+ local_x;
+				const uint32_t biome = voxel_get_biome_index(config, world_x,
+						world_z, seed);
+
+				for (int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 1; y > 0; --y)
+				{
+					const uint32_t block = blocks[(static_cast<std::size_t>(
+							local_z) * GAME_VOXEL_CHUNK_HEIGHT
+							+ static_cast<std::size_t>(y))
+						* GAME_VOXEL_CHUNK_WIDTH
+						+ static_cast<std::size_t>(local_x)];
+
+					if (block != GAME_VOXEL_AIR_BLOCK
+						&& !biome_validator_is_vegetation(block))
+					{
+						height = y;
+						break ;
+					}
+				}
+				if (previous_height >= 0)
+				{
+					const int32_t step = height > previous_height
+						? height - previous_height : previous_height - height;
+
+					if (step > ANY_STEP_LIMIT || (biome != previous_biome
+							&& step > BORDER_STEP_LIMIT))
+					{
+						std::fprintf(stderr, "biomes: cliff of %d blocks at "
+							"x=%d z=%d between %s and %s\n", step, world_x,
+							world_z, BIOME_NAMES[previous_biome % 10U],
+							BIOME_NAMES[biome % 10U]);
+						return (1);
+					}
+					if (biome != previous_biome)
+						border_crossings += 1U;
+				}
+				previous_height = height;
+				previous_biome = biome;
+			}
+		}
+	}
+	if (border_crossings < 100U)
+	{
+		std::fprintf(stderr, "biomes: only %u biome borders were checked\n",
+			border_crossings);
+		return (1);
+	}
+	return (0);
+}
+
 int TerrainBiomeValidator::validate() const
 {
 	voxel_generation_config config;
@@ -256,10 +372,11 @@ int TerrainBiomeValidator::validate() const
 		|| validate_distribution(config) != 0
 		|| validate_distinct_definitions(config) != 0
 		|| validate_spawn(config) != 0
-		|| validate_island_has_sea(config) != 0)
+		|| validate_island_has_sea(config) != 0
+		|| validate_smooth_transitions(config) != 0)
 		return (1);
 	std::printf("biomes: ok count=%u each>=%u.%u%% of the world, distinct "
-		"definitions, temperate spawn, island sea\n", config.biome_count,
+		"definitions, temperate spawn, island sea, cliff-free borders\n", config.biome_count,
 		MINIMUM_SHARE_PERMILLE / 10U, MINIMUM_SHARE_PERMILLE % 10U);
 	return (0);
 }
