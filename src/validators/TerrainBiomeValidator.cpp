@@ -567,6 +567,163 @@ int TerrainBiomeValidator::validate_rivers_and_lakes(
 	return (0);
 }
 
+/* "Each tree should be generated with varying parameters like shape, height,
+ * width and leaf density": in a sequoia forest, trees must differ in height,
+ * trunk girth and crown width, and the forest must hold both short and very
+ * tall trees. */
+int TerrainBiomeValidator::validate_tree_variety(
+	const voxel_generation_config &config)
+{
+	static const uint32_t PINE_LOG = VOXEL_GENERATOR_PINE_LOG_BLOCK;
+	static const uint32_t PINE_LEAVES = VOXEL_GENERATOR_PINE_LEAVES_BLOCK;
+	const char *seed = "integration-seed";
+	std::vector<uint32_t> blocks;
+	bool heights_seen[64] = {};
+	bool crowns_seen[16] = {};
+	uint32_t distinct_heights = 0U;
+	uint32_t distinct_crowns = 0U;
+	uint32_t thick_trunks = 0U;
+	uint32_t thin_trunks = 0U;
+	int32_t shortest = 1000;
+	int32_t tallest = 0;
+	int32_t forest_x = 0;
+	int32_t forest_z = 0;
+	bool found = false;
+
+	for (int32_t radius = 0; radius < 1200 && !found; radius += 4)
+		for (int32_t z = -radius; z <= radius && !found; z += 4)
+			for (int32_t x = -radius; x <= radius && !found; x += 4)
+			{
+				bool uniform = true;
+
+				if (x != -radius && x != radius && z != -radius && z != radius)
+					continue ;
+				for (int32_t dz = -3; dz <= 3 && uniform; dz += 3)
+					for (int32_t dx = -3; dx <= 3 && uniform; dx += 3)
+						if (voxel_get_biome_index(config, (x + dx) * 16,
+								(z + dz) * 16, seed) != VOXEL_BIOME_SEQUOIA_FOREST)
+							uniform = false;
+				if (uniform)
+				{
+					found = true;
+					forest_x = x;
+					forest_z = z;
+				}
+			}
+	if (!found)
+	{
+		std::fprintf(stderr, "biomes: no sequoia forest area found\n");
+		return (1);
+	}
+	try
+	{
+		blocks.resize(static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
+			* GAME_VOXEL_CHUNK_DEPTH * GAME_VOXEL_CHUNK_HEIGHT);
+	}
+	catch (const std::bad_alloc &)
+	{
+		return (1);
+	}
+	for (int32_t chunk_z = -3; chunk_z <= 3; ++chunk_z)
+		for (int32_t chunk_x = -3; chunk_x <= 3; ++chunk_x)
+		{
+			game_voxel_chunk chunk;
+
+			if (chunk.initialize() != FT_ERR_SUCCESS)
+				return (1);
+			if (voxel_generate_chunk(chunk, (forest_x + chunk_x) * 16,
+					(forest_z + chunk_z) * 16, seed, config) != FT_ERR_SUCCESS
+				|| chunk.copy_blocks(blocks.data(),
+					static_cast<uint32_t>(blocks.size())) != FT_ERR_SUCCESS)
+			{
+				(void)chunk.destroy();
+				return (1);
+			}
+			(void)chunk.destroy();
+			for (int32_t local_z = 1; local_z < 15; ++local_z)
+				for (int32_t local_x = 1; local_x < 15; ++local_x)
+				{
+					int32_t log_count = 0;
+					int32_t lowest_log = 1000;
+					int32_t crown_width = 0;
+
+					for (int32_t y = 0; y < GAME_VOXEL_CHUNK_HEIGHT; ++y)
+					{
+						const std::size_t index = (static_cast<std::size_t>(
+								local_z) * GAME_VOXEL_CHUNK_HEIGHT
+								+ static_cast<std::size_t>(y))
+							* GAME_VOXEL_CHUNK_WIDTH
+							+ static_cast<std::size_t>(local_x);
+
+						if (blocks[index] == PINE_LOG)
+						{
+							log_count += 1;
+							lowest_log = std::min(lowest_log, y);
+						}
+					}
+					/* A trunk column is a vertical run of logs, 8 or more. */
+					if (log_count < 8)
+						continue ;
+					/* Crown width: leaves in the row 2/3 up the trunk. */
+					{
+						const int32_t row = lowest_log + log_count * 2 / 3;
+
+						for (int32_t offset = -6; offset <= 6; ++offset)
+						{
+							const int32_t other = local_x + offset;
+
+							if (other < 0 || other >= GAME_VOXEL_CHUNK_WIDTH)
+								continue ;
+							if (blocks[(static_cast<std::size_t>(local_z)
+									* GAME_VOXEL_CHUNK_HEIGHT
+									+ static_cast<std::size_t>(row))
+								* GAME_VOXEL_CHUNK_WIDTH
+								+ static_cast<std::size_t>(other)] == PINE_LEAVES)
+								crown_width += 1;
+						}
+					}
+					if (log_count < 64 && !heights_seen[log_count])
+					{
+						heights_seen[log_count] = true;
+						distinct_heights += 1U;
+					}
+					if (crown_width >= 0 && crown_width < 16
+						&& !crowns_seen[crown_width])
+					{
+						crowns_seen[crown_width] = true;
+						distinct_crowns += 1U;
+					}
+					shortest = std::min(shortest, log_count);
+					tallest = std::max(tallest, log_count);
+					/* Thick trunks: a log directly beside another at the base. */
+					{
+						const std::size_t base = (static_cast<std::size_t>(
+								local_z) * GAME_VOXEL_CHUNK_HEIGHT
+								+ static_cast<std::size_t>(lowest_log))
+							* GAME_VOXEL_CHUNK_WIDTH;
+
+						if (blocks[base + static_cast<std::size_t>(local_x + 1)]
+								== PINE_LOG
+							|| blocks[base + static_cast<std::size_t>(local_x - 1)]
+								== PINE_LOG)
+							thick_trunks += 1U;
+						else
+							thin_trunks += 1U;
+					}
+				}
+		}
+	if (distinct_heights < 6U || distinct_crowns < 3U || tallest < 24
+		|| shortest > 22 || thick_trunks == 0U || thin_trunks == 0U)
+	{
+		std::fprintf(stderr, "biomes: trees are too alike: %u heights, %u crown "
+			"widths, height range %d..%d, %u thick and %u thin trunk columns\n",
+			distinct_heights, distinct_crowns, shortest, tallest, thick_trunks,
+			thin_trunks);
+		return (1);
+	}
+	return (0);
+}
+
 int TerrainBiomeValidator::validate() const
 {
 	voxel_generation_config config;
@@ -580,10 +737,11 @@ int TerrainBiomeValidator::validate() const
 		|| validate_island_has_sea(config) != 0
 		|| validate_smooth_transitions(config) != 0
 		|| validate_dry_spawn(config) != 0
-		|| validate_rivers_and_lakes(config) != 0)
+		|| validate_rivers_and_lakes(config) != 0
+		|| validate_tree_variety(config) != 0)
 		return (1);
 	std::printf("biomes: ok count=%u each>=%u.%u%% of the world, distinct "
-		"definitions, temperate spawn, island sea, cliff-free borders, dry spawn, rivers and lakes\n", config.biome_count,
+		"definitions, temperate spawn, island sea, cliff-free borders, dry spawn, rivers and lakes, varied trees\n", config.biome_count,
 		MINIMUM_SHARE_PERMILLE / 10U, MINIMUM_SHARE_PERMILLE % 10U);
 	return (0);
 }

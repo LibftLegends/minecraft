@@ -51,7 +51,7 @@ Legend: Done / Partial / Missing / Not wired.
 | Wormhole-style caves | **Done** | Winding round tunnels from the crossing of two 3D noise fields, in two systems that branch into one large connected network (about 5% of the underground is air). Rooms and ravines remain. Ores sit in the rock the tunnels cut through. Chunk generation costs about 1.1 ms (was 0.6 ms). |
 | Ore clusters | Done | `voxel_place_ore_vein` with depth ranges and per-rule vein sizes. |
 | Flowers and mushrooms | Done | Red and yellow flowers, red and brown mushrooms. |
-| Procedural trees with per-tree variation | **Missing** | Trees come from fixed `voxel_tree_template` blocks. No per-instance height, width, shape or leaf-density variation. |
+| Procedural trees with per-tree variation | **Done** | Every tree is built from parameters drawn from its own seed: height, trunk girth (one by one or two by two), crown size and shape, leaf density, lean and branching. Oak, birch and thick big oaks (plains, hills), pines, redwoods up to 34 blocks, acacias with a bent trunk, swamp trees with roots and hanging leaves, palms, cacti. One-block jitter off the planting grid. The `biomes` validator checks the variety in a sequoia forest. |
 | Monsters that spawn and chase | **Missing** | Spawner store, entity store, loot catalog and animal simulation exist. `src/README.md` says "Mob AI … not implemented yet". No chase logic found. |
 | 3D clouds | **Missing** | Zero references in the codebase. |
 | Break, pick up and place blocks | Done | `BlockInteractor`, item store, pickup transaction, edit history with undo/redo. |
@@ -287,3 +287,6 @@ docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
 - **Caves:** the two worm systems cost about 0.5 ms more per chunk on a worker
   thread. Tunnel mouths are stored as air in the saved chunk like any block;
   existing saves keep their old caves.
+- **Trees:** the earlier fixed templates remain only for custom configs and are
+  no longer used by the built-in world. Tree density per biome is set in the
+  default config (for example plains 10%, hills 24%, sequoia 72%).
