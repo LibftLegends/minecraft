@@ -161,7 +161,8 @@ int32_t WorldChunkSnapshotCapture::capture_read_states(
 			for (x = border_begin; x < border_end; ++x)
 				if (x < halo || x >= GAME_VOXEL_CHUNK_WIDTH + halo
 					|| z < halo || z >= GAME_VOXEL_CHUNK_DEPTH + halo)
-					snapshot.lighting_ring_offsets[static_cast<std::size_t>(z) * edge + x]
+					snapshot.lighting_ring_offsets[static_cast<std::size_t>(z) * edge
+						+ static_cast<std::size_t>(x)]
 						= ring_columns++ * static_cast<uint32_t>(GAME_VOXEL_CHUNK_HEIGHT);
 		/*
 		 * Keep the same boundary convention as the live capture path:
@@ -225,15 +226,17 @@ int32_t WorldChunkSnapshotCapture::capture_read_states(
 			local_z -= side_z * GAME_VOXEL_CHUNK_DEPTH;
 			const WorldChunkReadState &source = *sources[source_index];
 			const std::size_t ring = snapshot.lighting_ring_offsets[
-				static_cast<std::size_t>(z) * edge + x];
+				static_cast<std::size_t>(z) * edge + static_cast<std::size_t>(x)];
 			for (int32_t y = 0; y < GAME_VOXEL_CHUNK_HEIGHT; ++y)
 			{
 				std::size_t source_offset = (static_cast<std::size_t>(local_z)
-					* GAME_VOXEL_CHUNK_HEIGHT + y) * GAME_VOXEL_CHUNK_WIDTH
+					* GAME_VOXEL_CHUNK_HEIGHT + static_cast<std::size_t>(y))
+					* GAME_VOXEL_CHUNK_WIDTH
 					+ static_cast<std::size_t>(local_x);
 				const uint32_t block_id = source.block_at(local_x, y, local_z);
-				snapshot.lighting_blocks[ring + y] = block_id;
-				snapshot.lighting_existing_light[ring + y] = (*source.light)[source_offset];
+				snapshot.lighting_blocks[ring + static_cast<std::size_t>(y)] = block_id;
+				snapshot.lighting_existing_light[ring + static_cast<std::size_t>(y)]
+					= (*source.light)[source_offset];
 				if (mesh_border != nullptr)
 					(*mesh_border)[static_cast<std::size_t>(y) * border_stride
 						+ border_column] = block_id;

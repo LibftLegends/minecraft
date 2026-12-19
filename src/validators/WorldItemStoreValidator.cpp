@@ -223,8 +223,9 @@ static int32_t world_item_validator_entity_store_roundtrip() noexcept
 			for (std::size_t index = 0U; index < 3U; ++index)
 			{
 				const std::size_t offset = 16U + index * 112U;
-				legacy_bytes.insert(legacy_bytes.end(), bytes.begin() + offset,
-					bytes.begin() + offset + 96U);
+				legacy_bytes.insert(legacy_bytes.end(),
+					bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+					bytes.begin() + static_cast<std::ptrdiff_t>(offset + 96U));
 			}
 			uint64_t checksum = 14695981039346656037ULL;
 			for (uint8_t value : legacy_bytes)

@@ -53,9 +53,15 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 	if (source->serialize_snapshot(retry_snapshot) != FT_ERR_SUCCESS
 		|| snapshot != retry_snapshot)
 		return (fail_stage("retry-idempotency"));
+	/* The epoch comes from the host clock, so a retry after the first accepted
+	 * request carries a later epoch and must replay the cached result. Only an
+	 * earlier epoch (clock moved backwards) is rejected. */
 	if (source->resolve_expired_choices(0x4558504952590001ULL,
-			200U, &resolved_count) != FT_ERR_INVALID_ARGUMENT)
-		return (fail_stage("changed-epoch-rejection"));
+			200U, &resolved_count) != FT_ERR_SUCCESS || resolved_count != 0U)
+		return (fail_stage("later-epoch-replay"));
+	if (source->resolve_expired_choices(0x4558504952590001ULL,
+			50U, &resolved_count) != FT_ERR_INVALID_ARGUMENT)
+		return (fail_stage("earlier-epoch-rejection"));
 	if (source->serialize_snapshot(retry_snapshot) != FT_ERR_SUCCESS
 		|| snapshot != retry_snapshot)
 		return (fail_stage("rejection-atomicity"));
@@ -71,19 +77,39 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 		|| restored_snapshot != retry_snapshot)
 		return (fail_stage("restored-retry-idempotency"));
 	if (restored->resolve_expired_choices(0x4558504952590001ULL,
-			300U, &resolved_count) != FT_ERR_INVALID_ARGUMENT
+			300U, &resolved_count) != FT_ERR_SUCCESS || resolved_count != 0U)
+		return (fail_stage("restored-later-epoch-replay"));
+	if (restored->resolve_expired_choices(0x4558504952590001ULL,
+			50U, &resolved_count) != FT_ERR_INVALID_ARGUMENT
 		|| restored->serialize_snapshot(retry_snapshot) != FT_ERR_SUCCESS
 		|| restored_snapshot != retry_snapshot)
-		return (fail_stage("restored-changed-epoch-rejection"));
+		return (fail_stage("restored-earlier-epoch-rejection"));
 	try
 	{
+		/* Derive a v5 snapshot from a current one by dropping what later
+		 * versions added. This fixture session has no play, draw, discard or
+		 * choice entries and exactly one expiry entry, so the differences are
+		 * the v7 action session ID after the manifest hash, the v6 expiry
+		 * section, and the v10 choice-cache section (an empty count). The two
+		 * tail sections are written in that order, just before the checksum. */
+		const std::size_t checksum_bytes = 8U;
+		const std::size_t expiry_section_bytes = 4U + 8U + 8U + 8U + 4U;
+		const std::size_t empty_choice_section_bytes = 4U;
+		const std::size_t removed_tail_bytes = expiry_section_bytes
+			+ empty_choice_section_bytes;
+		const std::size_t action_session_id_offset = 20U;
+
 		legacy_snapshot = snapshot;
-		if (legacy_snapshot.size() < 40U)
-			return (1);
-		legacy_snapshot.erase(legacy_snapshot.end() - 40,
-			legacy_snapshot.end() - 8);
-		legacy_snapshot.erase(legacy_snapshot.begin() + 20,
-			legacy_snapshot.begin() + 28);
+		if (legacy_snapshot.size() < removed_tail_bytes + checksum_bytes
+			+ action_session_id_offset + 8U)
+			return (fail_stage("legacy-v5-fixture-size"));
+		legacy_snapshot.erase(legacy_snapshot.end()
+			- static_cast<std::ptrdiff_t>(removed_tail_bytes + checksum_bytes),
+			legacy_snapshot.end() - static_cast<std::ptrdiff_t>(checksum_bytes));
+		legacy_snapshot.erase(legacy_snapshot.begin()
+			+ static_cast<std::ptrdiff_t>(action_session_id_offset),
+			legacy_snapshot.begin()
+			+ static_cast<std::ptrdiff_t>(action_session_id_offset + 8U));
 		legacy_snapshot[4U] = 5U;
 		legacy_snapshot[5U] = 0U;
 		legacy_snapshot[6U] = 0U;
@@ -100,7 +126,7 @@ int RegenerationCardValidator::validate_sequenced_choice_expiry() noexcept
 	if (restored->destroy() != FT_ERR_SUCCESS
 		|| restored->restore_snapshot(legacy_snapshot.data(),
 			legacy_snapshot.size()) != FT_ERR_SUCCESS)
-		return (1);
+		return (fail_stage("legacy-v5-restore"));
 	return (0);
 }
 
@@ -603,13 +629,15 @@ static int32_t regeneration_card_validate_physical_item_import(void)
 				legacy_source_snapshot);
 		if (error_code == FT_ERR_SUCCESS)
 		{
-			if (legacy_source_snapshot.size() < 12U)
+			if (legacy_source_snapshot.size() < 16U)
 				error_code = FT_ERR_INVALID_STATE;
 			else
 			{
-				/* Strip the empty v6 expiry-cache count before deriving v1. */
+				/* Strip the empty v6 expiry-cache count and the empty v10
+				 * choice-cache count (4 bytes each, written in that order
+				 * before the checksum) before deriving v1. */
 				legacy_source_snapshot.erase(
-					legacy_source_snapshot.end() - 12,
+					legacy_source_snapshot.end() - 16,
 					legacy_source_snapshot.end() - 8);
 				regeneration_card_snapshot_write_u64(
 					legacy_source_snapshot.data(),
@@ -1191,6 +1219,12 @@ static int32_t regeneration_card_validate_world_rules(void)
 	int32_t effect_apply_result;
 
 	error_code = voxel_default_generation_config(world_config);
+	if (error_code != FT_ERR_SUCCESS)
+		return (error_code);
+	/* This scenario scripts the biome-exclusion rules over a fixed set of five
+	 * biomes (disable ids 1-4, then id 5 is the last one active). The default
+	 * world now has ten, so pin the rules under test to the first five. */
+	error_code = world_config.set_biome_count(5U);
 	if (error_code != FT_ERR_SUCCESS)
 		return (error_code);
 	policy.surface_magma_pools_per_card = 3U;

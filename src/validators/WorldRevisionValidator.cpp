@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -3375,7 +3376,14 @@ int32_t WorldRevisionValidator::test_game_session_volatile_stabilizer()
 	static const uint64_t FIRST_REQUEST_ID = 0x5354414200000101ULL;
 	static const uint64_t SECOND_REQUEST_ID = 0x5354414200000102ULL;
 	static const uint32_t STABILIZER_DEFINITION_ID = 16U;
-	const std::string seed("volatile-stabilizer-session-validator");
+	/* Saved worlds are keyed by seed and reload their generated chunks, so a
+	 * fixed seed would keep serving terrain from an older generator. Tie the
+	 * seed to the generator configuration so a generator change starts fresh. */
+	voxel_generation_config seed_config;
+	if (voxel_default_generation_config(seed_config) != FT_ERR_SUCCESS)
+		return (FT_ERR_CONFIGURATION);
+	const std::string seed = std::string("volatile-stabilizer-session-validator-")
+		+ std::to_string(voxel_generation_config_signature(seed_config));
 	WorldChunkInstabilityPolicy instability_policy = {};
 	const uint32_t risk_curve[] = {0U, 10000U};
 	uint64_t clock_epoch_ms = 2000000U;
@@ -3535,6 +3543,20 @@ int32_t WorldRevisionValidator::test_game_session_volatile_stabilizer()
 		result = WorldRevisionValidator::wait_for_loaded_chunk(session->world_,
 			2, 0);
 	}
+	/* The planting-site scan below covers chunks x=0..4, z=-2..2. Wait for
+	 * all of them, otherwise the result depends on how far streaming had got
+	 * (it varies with whatever ran earlier) and the scan can find no site. */
+	for (int32_t scan_chunk_z = -2;
+		result == FT_ERR_SUCCESS && scan_chunk_z <= 2; ++scan_chunk_z)
+	{
+		for (int32_t scan_chunk_x = 0;
+			result == FT_ERR_SUCCESS && scan_chunk_x <= 4; ++scan_chunk_x)
+		{
+			failure_stage = "wait-for-planting-window";
+			result = WorldRevisionValidator::wait_for_loaded_chunk(
+				session->world_, scan_chunk_x, scan_chunk_z);
+		}
+	}
 	if (result == FT_ERR_SUCCESS)
 	{
 		failure_stage = "quiesce-fixture-streamer";
@@ -3600,6 +3622,77 @@ int32_t WorldRevisionValidator::test_game_session_volatile_stabilizer()
 			}
 		}
 		if (plant_x < 0)
+		{
+			/* The terrain around the origin depends on the seed and can be
+			 * snow or desert, with no grass under open sky. Build the site
+			 * instead of relying on terrain: turn the top snow, sand, dirt or
+			 * grass block of a
+			 * column in an unprotected chunk of the scan window into grass.
+			 * Nothing above the topmost block, so the column is clear. */
+			for (int32_t site_chunk_z = -2;
+				site_chunk_z <= 2 && plant_x < 0 && result == FT_ERR_SUCCESS;
+				++site_chunk_z)
+			{
+				for (int32_t site_chunk_x = 0;
+					site_chunk_x <= 4 && plant_x < 0
+						&& result == FT_ERR_SUCCESS; ++site_chunk_x)
+				{
+					if (session->world_.is_chunk_protected(site_chunk_x,
+							site_chunk_z))
+						continue ;
+					for (int32_t local_z = 4; local_z < 12 && plant_x < 0
+						&& result == FT_ERR_SUCCESS; ++local_z)
+					{
+						for (int32_t local_x = 4; local_x < 12 && plant_x < 0
+							&& result == FT_ERR_SUCCESS; ++local_x)
+						{
+							const int32_t site_x = site_chunk_x
+								* GAME_VOXEL_CHUNK_WIDTH + local_x;
+							const int32_t site_z = site_chunk_z
+								* GAME_VOXEL_CHUNK_DEPTH + local_z;
+							int32_t top_y = -1;
+							uint32_t top_id = GAME_VOXEL_AIR_BLOCK;
+
+							for (int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 2;
+								y > 0; --y)
+							{
+								if (!session->world_.block_id_at(site_x, y,
+										site_z, &top_id))
+									break ;
+								if (top_id != GAME_VOXEL_AIR_BLOCK)
+								{
+									top_y = y;
+									break ;
+								}
+							}
+							if (top_y < 1 || top_y > GAME_VOXEL_CHUNK_HEIGHT - 8
+								|| (top_id != VOXEL_GENERATOR_SNOW_BLOCK_ID
+									&& top_id != VOXEL_GENERATOR_SAND_BLOCK_ID
+									&& top_id != VOXEL_GENERATOR_DIRT_BLOCK_ID
+									&& top_id != VOXEL_GENERATOR_GRASS_BLOCK_ID))
+								continue ;
+							if (top_id != VOXEL_GENERATOR_GRASS_BLOCK_ID)
+							{
+								result = session->world_.delete_block_at(site_x,
+									top_y, site_z);
+								if (result == FT_ERR_SUCCESS)
+									result = session->world_.place_block_at(
+										site_x, top_y, site_z,
+										VOXEL_GENERATOR_GRASS_BLOCK_ID);
+								if (result != FT_ERR_SUCCESS)
+									continue ;
+							}
+							plant_x = site_x;
+							plant_y = top_y;
+							plant_z = site_z;
+							plant_chunk_x = site_chunk_x;
+							plant_chunk_z = site_chunk_z;
+						}
+					}
+				}
+			}
+		}
+		if (plant_x < 0 && result == FT_ERR_SUCCESS)
 			result = FT_ERR_NOT_FOUND;
 		wheat_planting_stage = "wheat-seed-find-chunk";
 		WorldChunk *plant_chunk = result == FT_ERR_SUCCESS
@@ -3757,6 +3850,78 @@ int32_t WorldRevisionValidator::test_game_session_volatile_stabilizer()
 			uint32_t reed_target = GAME_VOXEL_AIR_BLOCK;
 			World::RevisionProtectionInfo reed_protection = {};
 			wheat_planting_stage = "paper-reed-find-dry-site";
+			/* As with the crop site, do not depend on the seed's biome. If the
+			 * planting chunk has no sand, dirt or grass surface, turn one snow
+			 * surface column into dirt. Keep it clear of the tilled crop and
+			 * require a neighbour no higher than it, so two blocks stay open. */
+			{
+				const auto surface_at = [&session](int32_t world_x,
+					int32_t world_z, int32_t *top_y_out,
+					uint32_t *top_id_out) -> bool
+				{
+					for (int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 2; y > 0; --y)
+					{
+						uint32_t id = GAME_VOXEL_AIR_BLOCK;
+
+						if (!session->world_.block_id_at(world_x, y, world_z,
+								&id))
+							return (false);
+						if (id != GAME_VOXEL_AIR_BLOCK)
+						{
+							*top_y_out = y;
+							*top_id_out = id;
+							return (true);
+						}
+					}
+					return (false);
+				};
+				bool reed_site_ready = false;
+
+				for (int32_t local_z = 2; local_z < 14 && !reed_site_ready
+					&& result == FT_ERR_SUCCESS; ++local_z)
+				{
+					for (int32_t local_x = 2; local_x < 13 && !reed_site_ready
+						&& result == FT_ERR_SUCCESS; ++local_x)
+					{
+						const int32_t site_x = plant_chunk_x
+							* GAME_VOXEL_CHUNK_WIDTH + local_x;
+						const int32_t site_z = plant_chunk_z
+							* GAME_VOXEL_CHUNK_DEPTH + local_z;
+						int32_t top_y = 0;
+						int32_t neighbour_top_y = 0;
+						uint32_t top_id = GAME_VOXEL_AIR_BLOCK;
+						uint32_t neighbour_id = GAME_VOXEL_AIR_BLOCK;
+
+						if (std::abs(site_x - plant_x) <= 1
+							&& std::abs(site_z - plant_z) <= 1)
+							continue ;
+						if (!surface_at(site_x, site_z, &top_y, &top_id)
+							|| !surface_at(site_x + 1, site_z,
+								&neighbour_top_y, &neighbour_id)
+							|| top_y > GAME_VOXEL_CHUNK_HEIGHT - 8
+							|| neighbour_top_y > top_y
+							|| session->world_.has_water_source_near(site_x,
+								top_y, site_z))
+							continue ;
+						if (top_id == VOXEL_GENERATOR_SAND_BLOCK_ID
+							|| top_id == VOXEL_GENERATOR_DIRT_BLOCK_ID
+							|| top_id == VOXEL_GENERATOR_GRASS_BLOCK_ID)
+						{
+							reed_site_ready = true;
+							continue ;
+						}
+						if (top_id != VOXEL_GENERATOR_SNOW_BLOCK_ID)
+							continue ;
+						result = session->world_.delete_block_at(site_x, top_y,
+							site_z);
+						if (result == FT_ERR_SUCCESS)
+							result = session->world_.place_block_at(site_x,
+								top_y, site_z, VOXEL_GENERATOR_DIRT_BLOCK_ID);
+						if (result == FT_ERR_SUCCESS)
+							reed_site_ready = true;
+					}
+				}
+			}
 			for (int32_t z = plant_chunk_z * GAME_VOXEL_CHUNK_DEPTH;
 				z < (plant_chunk_z + 1) * GAME_VOXEL_CHUNK_DEPTH
 					&& reed_x < 0; ++z)

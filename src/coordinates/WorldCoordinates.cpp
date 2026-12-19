@@ -60,6 +60,17 @@ int32_t WorldCoordinates::chunk_distance_squared(int32_t chunk_x,
 	return (dx * dx) + (dz * dz);
 }
 
+double WorldCoordinates::clamp_to_world(double value, double margin)
+{
+	const double	limit = static_cast<double>(WORLD_LIMIT_BLOCKS) - margin;
+
+	if (value > limit)
+		return (limit);
+	if (value < -limit)
+		return (-limit);
+	return (value);
+}
+
 int32_t WorldCoordinates::render_distance_to_chunk_radius(int32_t render_distance)
 {
 	int32_t	clamped;

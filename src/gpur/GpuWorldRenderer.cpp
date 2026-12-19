@@ -9,7 +9,8 @@ GpuWorldRenderer::GpuWorldRenderer() : _sky_vao(0), _crosshair_vao(0),
 	_u_sky_darkening(-1),
 	_u_sky_size(-1), _u_crosshair_color(-1), _u_shadow_mvp(-1),
 	_u_shadow_center(-1), _u_shadow_radius(-1), _u_shadow_y(-1),
-	_u_shadow_alpha(-1), _u_barrier_mvp(-1),
+	_u_shadow_alpha(-1), _u_barrier_mvp(-1), _u_barrier_origin_whole(-1),
+	_u_barrier_origin_fraction(-1),
 	_barrier_selection_revision(0U), _barrier_geometry_valid(false)
 {
 	std::memset(_tile_uvs, 0, sizeof(_tile_uvs));
@@ -23,7 +24,8 @@ GpuWorldRenderer::GpuWorldRenderer(const GpuWorldRenderer &other) : _sky_vao(0),
 	_u_fallback(-1), _u_sky_darkening(-1), _u_sky_size(-1),
 	_u_crosshair_color(-1), _u_shadow_mvp(-1), _u_shadow_center(-1),
 	_u_shadow_radius(-1), _u_shadow_y(-1), _u_shadow_alpha(-1),
-	_u_barrier_mvp(-1), _barrier_selection_revision(0U),
+	_u_barrier_mvp(-1), _u_barrier_origin_whole(-1),
+	_u_barrier_origin_fraction(-1), _barrier_selection_revision(0U),
 	_barrier_geometry_valid(false)
 {
 	(void)other;
@@ -99,6 +101,8 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_shadow_y = _shadow_shader.uniform("u_shadow_y");
 	_u_shadow_alpha = _shadow_shader.uniform("u_shadow_alpha");
 	_u_barrier_mvp = _barrier_shader.uniform("u_mvp");
+	_u_barrier_origin_whole = _barrier_shader.uniform("u_origin_whole");
+	_u_barrier_origin_fraction = _barrier_shader.uniform("u_origin_fraction");
 }
 
 void GpuWorldRenderer::upload_atlas_uniforms()
@@ -279,10 +283,12 @@ void GpuWorldRenderer::draw_player_shadow(const Camera &camera,
 		return ;
 	_shadow_shader.use();
 	glUniformMatrix4fv(_u_shadow_mvp, 1, GL_FALSE, mvp);
-	glUniform2f(_u_shadow_center, static_cast<float>(camera.x),
-		static_cast<float>(camera.z));
+	/* The shadow sits under the camera, so its centre is the origin in
+	 * camera-relative space; only the height is offset. */
+	glUniform2f(_u_shadow_center, 0.0f, 0.0f);
 	glUniform1f(_u_shadow_radius, 0.38f);
-	glUniform1f(_u_shadow_y, static_cast<float>(receiver_y + 1) + 0.012f);
+	glUniform1f(_u_shadow_y, static_cast<float>(
+		static_cast<double>(receiver_y + 1) + 0.012 - camera.y));
 	glUniform1f(_u_shadow_alpha, static_cast<float>(alpha));
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -306,8 +312,8 @@ static bool gpu_barrier_has_chunk(
 	return (false);
 }
 
-void GpuWorldRenderer::draw_revision_barriers(const World &world,
-	const float *mvp)
+void GpuWorldRenderer::draw_revision_barriers(const Camera &camera,
+	const World &world, const float *mvp)
 {
 	const World::WorldRevision revision = world.world_revision();
 	const float top = static_cast<float>(GAME_VOXEL_CHUNK_HEIGHT);
@@ -378,6 +384,14 @@ void GpuWorldRenderer::draw_revision_barriers(const World &world,
 		return ;
 	_barrier_shader.use();
 	glUniformMatrix4fv(_u_barrier_mvp, 1, GL_FALSE, mvp);
+	{
+		float	origin_whole[3];
+		float	origin_fraction[3];
+
+		GpuMvpBuilder::split_origin(origin_whole, origin_fraction, camera);
+		glUniform3fv(_u_barrier_origin_whole, 1, origin_whole);
+		glUniform3fv(_u_barrier_origin_fraction, 1, origin_fraction);
+	}
 	glBindVertexArray(_barrier_vao);
 	if (geometry_changed)
 	{
@@ -449,7 +463,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	if (!startup_render_reported)
 		std::fprintf(stderr, "[Startup] GPU world: before solid flush\n");
 #endif
-	_batch.flush_solid(0, _u_mvp, _u_chunk_offset, mvp, _atlas);
+	_batch.flush_solid(0, _u_mvp, _u_chunk_offset, mvp, camera, _atlas);
 #if defined(DEBUG)
 	if (!startup_render_reported)
 		std::fprintf(stderr, "[Startup] GPU world: after solid flush\n");
@@ -464,7 +478,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU water scope start failed (%d)\n",
 			analytics_error);
-	_batch.flush_water(0, _u_mvp, _u_chunk_offset, mvp, _atlas);
+	_batch.flush_water(0, _u_mvp, _u_chunk_offset, mvp, camera, _atlas);
 #if defined(DEBUG)
 	if (!startup_render_reported)
 		std::fprintf(stderr, "[Startup] GPU world: after water flush\n");
@@ -474,7 +488,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU water scope end failed (%d)\n",
 			analytics_error);
-	draw_revision_barriers(world, mvp);
+	draw_revision_barriers(camera, world, mvp);
 	draw_crosshair();
 }
 

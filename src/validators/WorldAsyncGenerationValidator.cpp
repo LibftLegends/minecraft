@@ -1432,8 +1432,9 @@ bool WorldAsyncGenerationValidator::mesh_payload_is_valid(
 		+ mesh.water_indices.size())
 	{
 		std::fprintf(stderr,
-			"async-worldgen: mesh partition mismatch indices=%zu solid=%zu "
-			"water=%zu\n", mesh.indices.size(), mesh.solid_indices.size(),
+			"async-worldgen: mesh partition mismatch indices=" FT_UINT64_DECIMAL_FORMAT
+			" solid=" FT_UINT64_DECIMAL_FORMAT " "
+			"water=" FT_UINT64_DECIMAL_FORMAT "\n", mesh.indices.size(), mesh.solid_indices.size(),
 			mesh.water_indices.size());
 		return (false);
 	}
@@ -1449,7 +1450,8 @@ bool WorldAsyncGenerationValidator::mesh_payload_is_valid(
 		if (mesh.solid_indices[index] >= mesh.vertices.size())
 		{
 			std::fprintf(stderr,
-				"async-worldgen: solid index out of bounds index=%zu vertex=%zu\n",
+				"async-worldgen: solid index out of bounds index=%zu vertex="
+				FT_UINT64_DECIMAL_FORMAT "\n",
 				static_cast<size_t>(mesh.solid_indices[index]),
 				mesh.vertices.size());
 			return (false);
@@ -1462,7 +1464,8 @@ bool WorldAsyncGenerationValidator::mesh_payload_is_valid(
 		if (mesh.water_indices[index] >= mesh.vertices.size())
 		{
 			std::fprintf(stderr,
-				"async-worldgen: water index out of bounds index=%zu vertex=%zu\n",
+				"async-worldgen: water index out of bounds index=%zu vertex="
+				FT_UINT64_DECIMAL_FORMAT "\n",
 				static_cast<size_t>(mesh.water_indices[index]),
 				mesh.vertices.size());
 			return (false);
@@ -1555,7 +1558,8 @@ void WorldAsyncGenerationValidator::report_playable_area_gaps(
 				{
 					std::fprintf(stderr,
 						"async-worldgen: non-drawable playable chunk=(%d,%d) "
-						"occupied=%d vertices=%zu solid=%zu water=%zu\n",
+						"occupied=%d vertices=" FT_UINT64_DECIMAL_FORMAT " solid="
+						FT_UINT64_DECIMAL_FORMAT " water=" FT_UINT64_DECIMAL_FORMAT "\n",
 						chunk_x, chunk_z,
 						chunk->mesh.has_occupied_bounds == FT_TRUE ? 1 : 0,
 						chunk->mesh.vertices.size(),

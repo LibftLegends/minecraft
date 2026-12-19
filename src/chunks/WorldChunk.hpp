@@ -26,8 +26,11 @@ struct WorldChunkReadState
 		* GAME_VOXEL_CHUNK_HEIGHT * GAME_VOXEL_CHUNK_DEPTH;
 	static constexpr std::size_t light_offset(int32_t x, int32_t y, int32_t z) noexcept
 	{
-		return ((static_cast<std::size_t>(z) * GAME_VOXEL_CHUNK_HEIGHT + y)
-			* GAME_VOXEL_CHUNK_WIDTH + x);
+		return ((static_cast<std::size_t>(z)
+				* static_cast<std::size_t>(GAME_VOXEL_CHUNK_HEIGHT)
+				+ static_cast<std::size_t>(y))
+			* static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
+			+ static_cast<std::size_t>(x));
 	}
 
 	int32_t chunk_x;

@@ -1,0 +1,292 @@
+# ft_minecraft: Remaining Work
+
+Evaluation of the repo against the ft_minecraft v2.2 subject ("Pimp My World").
+Date: 2026-12-18. Method: static code reading only. Nothing was built or run,
+so "Done" means "the code exists", not "verified working". Re-verify after a
+clean build and `make test`.
+
+## 0. Fix first: Libft submodule mismatch
+
+- The superproject records Libft at `72d1f97c` (Dec 9).
+- The checked-out copy is `010ba901` (Aug 30), an older Libft `main`. This is
+  the `M Libft` in `git status`.
+- The APIs differ: the recorded version has `voxel_*` modules with lighting and
+  shadow helpers, and the checked-out one has `terrain_*`.
+- Resolved 2026-12-18: `git submodule update --init Libft` checked out
+  `72d1f97c`, the tip of `origin/agent/compression-analytics-cardgame-scripting`.
+  Libft `main` (`010ba901`) is an ancestor of it, so `main` is the stale branch.
+- Fixed 2026-12-18: `.gitmodules` now has
+  `branch = agent/compression-analytics-cardgame-scripting` (it was `main`).
+  `tools/update_libft.sh` and `update_libft.cmd` read the branch from there, so
+  `--remote` no longer moves Libft back to the older `main`. Your teammate must
+  pull it, then run `git submodule sync -- Libft`.
+- Libft's `origin` now matches `.gitmodules`
+  (`git@github.com:LibftLegends/Libft.git`). It was `https://github.com/Adyem/Libft`.
+  `git ls-remote` over SSH works.
+- Open decision: when the agent branch is merged into Libft `main`, point
+  `.gitmodules` back at `main`.
+- Libft fixes are committed locally as `13f4dbd8` on Libft's agent branch, and
+  this repo's `cba46b3` bumps the pointer to it. Libft's `13f4dbd8` is pushed
+  (2026-12-18). **This repo is not pushed yet.** Until it is, teammates and
+  fresh clones still get the old pointer and the macOS build errors.
+- Baseline build and tests: see section 5. The build passes on macOS; Linux is
+  unverified; one validator (`lighting-harness`) fails, which the lighting doc
+  says is expected.
+- All findings below were checked against the recorded commit (`72d1f97c`).
+
+## 1. Mandatory part
+
+Legend: Done / Partial / Missing / Not wired.
+
+### World
+
+| Requirement | Status | Notes |
+|---|---|---|
+| On-demand generation | Done | Chunk streamer and async generation worker. |
+| >= 5,000,000 cubes on XZ | **Done** | The playable world is +-5,000,000 blocks on X and Z (10,000,000 across), set by `WorldCoordinates::WORLD_LIMIT_BLOCKS`. Past it the player meets an invisible wall (`PlayerCollision::move_player_axis`). Rendering is camera-relative so float precision stays exact at the edge. `world-scale` checks generation, determinism, streaming, precision and the wall at the corners. |
+| >= 5 unique biomes | **Done** | Ten biomes: Plains, Hills, Desert, Snow, Mountains plus Canyon (stepped mesas cut by winding gorges), Swamp (mud flats flooding into pools), Sequoia Forest (podzol, tall redwoods), Savanna (flat, acacias) and Island (archipelago with beaches and palms). Chosen by climate (continentalness, temperature, humidity, relief), so neighbours are plausible; each covers about 6 to 18% of the world for any seed. Spawn is always plains or hills. The default config now has real sea. `biomes` validator checks it. |
+| Smooth biome transitions | **Done** | Heights blend by distance to neighbouring biome sites; block types at borders are chosen from smooth noise, so a border is wavy patches instead of salt and pepper. Measured over 520,000 columns on 13 lines across the world: at 1,814 biome-border crossings no step is above 4 blocks and the steepest step anywhere is 11 (a canyon terrace riser). The `biomes` validator checks this on a sample. |
+| Rivers and lakes | **Done** | Rivers and lakes are carved into the terrain and the sea fill floods them. Rivers follow warped noise contours, so they meander and run on as continuous channels of an even width (main rivers about 14 blocks, branches about 7), flow into the sea, and fade out in the highlands. Lakes are round bowls. Spawn is always dry. The `biomes` validator checks for long thin river-like and compact lake-like water bodies and a dry spawn. |
+| Cave entrances visible from the surface | **Done** | Tunnels may break through the surface inside sparse entrance zones, opening natural cave mouths (roughly 15 to 30 per 640x640 block window, most of them substantial). Most lead straight into the main tunnel network. Never under water. The `caves` validator checks that entrances exist and connect. |
+| Wormhole-style caves | **Done** | Winding round tunnels from the crossing of two 3D noise fields, in two systems that branch into one large connected network (about 5% of the underground is air). Rooms and ravines remain. Ores sit in the rock the tunnels cut through. Chunk generation costs about 1.1 ms (was 0.6 ms). |
+| Ore clusters | Done | `voxel_place_ore_vein` with depth ranges and per-rule vein sizes. |
+| Flowers and mushrooms | Done | Red and yellow flowers, red and brown mushrooms. |
+| Procedural trees with per-tree variation | **Done** | Every tree is built from parameters drawn from its own seed: height, trunk girth (one by one or two by two), crown size and shape, leaf density, lean and branching. Oak, birch and thick big oaks (plains, hills), pines, redwoods up to 34 blocks, acacias with a bent trunk, swamp trees with roots and hanging leaves, palms, cacti. One-block jitter off the planting grid. The `biomes` validator checks the variety in a sequoia forest. |
+| Monsters that spawn and chase | **Missing** | Spawner store, entity store, loot catalog and animal simulation exist. `src/README.md` says "Mob AI … not implemented yet". No chase logic found. |
+| 3D clouds | **Missing** | Zero references in the codebase. |
+| Break, pick up and place blocks | Done | `BlockInteractor`, item store, pickup transaction, edit history with undo/redo. |
+| Persistent edits | Done | WVC1 per-world chunk store, plus the session snapshot. Verify crash-atomicity separately. |
+
+### Rendering (OpenGL 3.3, `src/gpur/`)
+
+The shaders total about 200 lines.
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Render distance >= 260 | **Missing** | The default in `Settings.cpp` is 160. |
+| Directional lighting | Partial | Voxel sky and block light, plus fixed per-face shade constants. No sun direction. |
+| Shadows | **Missing** | `shadow.frag` is only a blob under entities. No shadow map. |
+| SSAO | **Missing** | Zero references. |
+| Far fog | **Missing** | Zero references. |
+| Transparent water | Partial | Water is flat color with alpha 0.6 (block id 8). No refraction or depth tint. |
+| Sky shader | Partial | Flat two-color gradient. No sun, no day/night. |
+| Underwater visuals | **Missing** | A `tint` shader exists, but I found no underwater filter or reduced-visibility fog. |
+| Runs at 1080p+, no resolution reduction | Unverified | Check the window and framebuffer setup. |
+| >= 25 FPS floor | Unverified | Re-measure after adding the effects above. |
+
+### Camera and movement
+
+| Requirement | Status | Notes |
+|---|---|---|
+| WASD, jump, mouse look | Done | |
+| Walk about 1 cube/s, sprint about 2 cubes/s | **Missing** | There's one base speed (4.0) with a x20 `speed_boost`, which is the old ft_vox behavior. |
+| Toggleable fly mode (x20 speed) | **Missing** | No fly flag found. The x20 boost is not a toggle. |
+| Gravity and block collisions | Done | `PlayerMovement`, `src/physics/`. |
+| Swim and dive | Partial | Water acceleration exists. Diving and slowed underwater movement are not confirmed. |
+
+### Sound
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Per-biome ambient music with crossfade | **Missing** | No audio code in `src/`. Libft DUMB has `dumb_sound` and `sound_clip`, unused. |
+| Footsteps, attack and swim sounds | **Missing** | |
+| Distance-based volume | **Missing** | |
+
+### Multiplayer
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Protocol and replication code | Done (library only) | `src/network/` has 74 files: join/leave, chunk sync, edit broadcast, entity updates, chat, ping, repair, light deltas. It uses Libft Networking `message_transport`. |
+| Actually usable in the game | **Not wired** | `WorldReplicationTransportPump` and the server and client classes are instantiated only by the validators. There's no `--host` or `--connect`, and no remote players are rendered. |
+| >= 4 concurrent players | **Not wired** | |
+| Players visible and animated | **Missing** | No player model, no walk or attack animation. |
+| Synced block edits | Partial | The protocol supports it. End-to-end is untested. |
+| Synced entities and monsters | Partial | `EntityUpdate` message exists. Monsters themselves are missing. |
+
+### Interface
+
+| Requirement | Status | Notes |
+|---|---|---|
+| FPS, triangles, cubes and chunks, toggled | Partial | The FPS overlay exists in `DebugOverlayRenderer`. Confirm the triangle, cube and chunk counters and the toggle key. |
+| Connected player list, toggled | **Missing** | |
+
+### Animations
+
+- Basic walk and attack animations: **Missing**. The roadmap says there is no
+  rendered player model.
+
+## 2. Bonus
+
+The subject only evaluates bonus if the mandatory part is perfect.
+
+| Bonus | Status | Notes |
+|---|---|---|
+| Villages | Missing | Appears only in design docs and the card system. |
+| Crafting | Partial | `MinecraftRecipeCatalog`, item catalog and craft transaction exist. No crafting UI found. |
+| Water simulation | Partial or unclear | Placement-based fluid sources exist (`WorldBlockEditor::replace_fluid_source`). Dynamic flow is not confirmed. |
+| Growing plants | Partial | `WorldFarmlandTransaction` only. No growth tick. |
+| Bow and arrow | Partial | Projectile simulation and launch transaction exist. They need monster health and hit logic. |
+| Nether portal | Missing | |
+| Cross-platform | Partial | The Makefile and `update_libft.cmd` handle Windows. Not verified. |
+| Stereo sound | Missing | Needs the base audio first. |
+| Online map (Dynmap-like) | Missing | |
+
+## 3. Risks
+
+1. **Scope drift.** About 28k lines are validators, 6.5k are the card-game
+   "World Loom" regeneration system, and there are save catalogs, join leases
+   and backup journals. None of this is in the subject, and the missing
+   mandatory items (fog, clouds, SSAO, audio, AI) are small by comparison.
+2. **Stale docs.** The `MILESTONES.md` checkboxes don't match the code (only M0
+   is checked). It references `remaining.md`, which didn't exist until now. The
+   README and roadmap say in places that no builds or tests were run. They had
+   not been: the build was broken under clang, and some validator fixtures were
+   stale (section 5).
+3. **Crash disqualification.** Any crash fails the project, so `make test`
+   needs to pass before trusting the current state.
+4. **Naming.** The binary and Makefile still use `ft_vox`.
+
+## 4. Suggested order
+
+1. Fix the submodule, then build and run `make test` for a real baseline.
+2. Cheap visible wins: fog, sprint/fly/swim split, render distance 260,
+   underwater filter, player-list key, sun direction and a better sky.
+3. Content: 5 or more biomes, tree variation, wormhole caves with surface
+   entrances.
+4. Monster chase AI and walk/attack animations (zombie first).
+5. Wire the server and client into `Application` (`--host`, `--connect`) and
+   render remote players. This is the biggest single item.
+6. Audio: footsteps, hits, biome music with crossfade, distance attenuation.
+7. Heavy GPU work: shadow map, SSAO, 3D clouds.
+8. Performance pass against the 25 FPS floor at 1080p, then pick bonuses.
+
+## 5. Baseline build and tests (2026-12-18, macOS arm64, Apple clang 21.0.0, Libft `72d1f97c`)
+
+### Build: passes on macOS
+
+`make -j6 all` and `gmake -j6 all` both build `ft_vox` and `ft_vox_analytics`
+with `-Wall -Werror -Wextra -Wconversion ...` (flags unchanged). It first failed
+with 118 errors, all from clang's `-Wconversion`, which includes
+`-Wsign-conversion`. g++'s `-Wconversion` doesn't warn on sign conversion in
+C++, so the Linux build was probably already clean. The repo and Libft changes:
+
+- **This repo (about 85 sites):** explicit casts for `int32_t` indices into
+  vectors/arrays (`WorldChunk`, chunk scanner/worker/capture/streamer,
+  `GpuGeometryBatch`, `GpuOverlayRenderer`, `VoxelRenderer`, validators) and
+  iterator offsets in `GameSessionPersistence.cpp` (new `byte_iterator` helper).
+  `ft_size_t` is `uint64_t`, so `%zu` became `FT_UINT64_DECIMAL_FORMAT`
+  (correct on every platform, and no cast needed).
+  Unused constants are `[[maybe_unused]]`; `light_step_start` is declared only
+  under `DEBUG`, the one build that uses it.
+- **Libft (uncommitted, see below):**
+  - `Modules/Template/shared_ptr.hpp`: `uint32_t previous_error` ->
+    `int32_t` (3 sites; `_last_error` and `set_error` are `int32_t`).
+  - `Modules/Template/vector.hpp`: cast in `erase`.
+  - `mk/global_graph.mk`: the release graph never built `.mm` objects, because
+    `RELEASE_SOURCES` didn't include `MM_SOURCES`. macOS then failed to link
+    (`ft_render_platform_*`, `ft_gpu_window::create` undefined).
+- **Makefile:** the link rules used `$(file ...)`, which needs GNU Make 4.0+.
+  macOS ships 3.81, which silently skipped it. A `write_response_file`
+  fallback uses the shell on 3.81. Make 4+ behavior is unchanged.
+
+### Tests: `--validate-all` builds; 1 validator fails (expected)
+
+`./build/bin/automated_tests --validate-all` (or `gmake test`): all validators
+pass except `lighting-harness`. Three full runs in a row gave the same result.
+
+Fixed in this pass (all were stale fixtures or races in tests, not product bugs):
+
+- `regeneration-cards`: the expiry test expected any changed epoch to be
+  rejected. The contract (host clock, see `RegenerationCardSession.cpp` and the
+  roadmap) is that a later retry replays the first result and only an earlier
+  epoch is rejected. The legacy v5 and v1 snapshot fixtures are built by cutting
+  sections from a current snapshot; they now also drop the v10 choice-cache
+  section, so they match the current layout.
+- `world-revision`: the Volatile Stabilizer fixture scanned a fixed window for
+  a grass site. With this seed the window is a snow biome, so there was none
+  and the result depended on what had run earlier. It now waits for the whole
+  window and builds its own crop and paper-reed sites when the terrain has none.
+- `block-edit` (failed about 1 run in 5): `validate_solid_neighbor_geometry`
+  asserted on the neighbour's published light right after its mesh revision
+  changed, but a geometry preview can publish before the light settles. It now
+  waits for the boundary to go idle first. The assertions are unchanged.
+  Result: 25 of 25 runs pass.
+
+Still failing, and documented as expected:
+
+- `lighting-harness` fails the same 5 of 22 scenarios every run:
+  `simultaneous-opposite-border-edits`, `emissive-level-7`, `emissive-level-15`,
+  `latency-gates` and `publication-invariants`, plus the allocation-failure sweep
+  (14 of 14 attempts fail). `docs/lighting_implementation_remaining.md` says
+  this: "The focused matrix is expected to fail until the production lighting
+  path passes its oracle, publication, latency, and incremental-scan gates", and
+  "The run still correctly fails on production queue drainage, border/oracle
+  convergence, stale-light publication, allocation rollback, and strict latency
+  percentiles". It is an acceptance test for unfinished lighting work, not a
+  regression, and the doc says not to loosen thresholds or skip rows. I left it
+  alone. `make test` stays red until that work is done; decide whether to keep
+  it in `validate-all`.
+
+The casts in section 5's build fixes are value-preserving, so none of this comes
+from them.
+
+### Not verified: Linux
+
+Docker was blocked in this session (permission denied on its socket) and this
+Mac has no gcc. Linux uses `g++` with `-Wuseless-cast -Wmaybe-uninitialized`, so
+casts were chosen to never be no-ops on Linux (`int32_t` -> `size_t`,
+`uint64_t` -> `ptrdiff_t`; `PRIu64`-style macros instead of casts for
+`ft_size_t`). Needs a real run. In a shell that can use Docker:
+
+```sh
+docker run --rm -v "$PWD":/src:ro ubuntu:24.04 bash -c '
+  apt-get update -qq && apt-get install -y -qq g++ make pkg-config git rsync \
+    libx11-dev libxext-dev libxi-dev libgl1-mesa-dev zlib1g-dev &&
+  rsync -a --exclude build --exclude "*.a" --exclude "*.rsp" /src/ /work/ &&
+  cd /work && make -j4 all && make -j4 test'
+```
+
+(The copy keeps Linux objects out of your macOS `build/` directories.)
+
+### Commit and push state
+
+- Libft: `13f4dbd8` is pushed to
+  `origin/agent/compression-analytics-cardgame-scripting`.
+- This repo: `rperez-t` is pushed up to `6dcb26f`. The validator fixes after
+  that are committed locally and not pushed.
+
+
+## 6. World generation notes (2026-12-18)
+
+- **Sea:** in the built-in ten-biome world every column below sea level (72)
+  now holds water, so oceans, islands and flooded swamps exist. Seabeds and
+  shores use sand. Custom configs (other biome counts) keep the old behaviour.
+- **Spawn safety:** the climate is pulled towards temperate flat land within
+  250 blocks of the origin and fades out by 700, so spawn is never sea, snow,
+  desert or mountains.
+- **Existing saves:** worlds saved before this change keep their old terrain
+  (saved chunks are reloaded as they are), so you will see seams where old and
+  new terrain meet. Validators that reuse a world name across runs can also pick
+  up stale terrain from `saves/`; `world-revision` now derives its seed from the
+  generator config signature so it starts fresh after a generator change. Run
+  the suite from a clean directory to mimic a fresh checkout.
+- **Generator version:** `VOXEL_GENERATOR_VERSION` is still 14. Bumping it would
+  mark existing saves as incompatible; left for the team to decide.
+- **Libft tests:** Libft's full test build does not compile on this macOS
+  toolchain (an unrelated `test_buffer_byte_buffer_lifecycle.cpp` include
+  problem). The voxel tests were built and run through a small stand-in runner:
+  150 pass; the one failure (`test_voxel_json_file_failure_hooks_are_transactional`)
+  needs Libft's real file-failure injection hooks that the stand-in stubs out.
+- **Trees:** the new biome trees are small hand-made templates (32-block cap)
+  placed on a regular 4x4 grid, which looks artificial. Per-tree variation is a
+  separate item on this list.
+- **Rivers and lakes:** carved in `voxel_apply_waterways` for the built-in world.
+  The old river and lake fill (which only flooded existing dips) is now unused
+  there. Within 48 blocks of the origin terrain is lifted to at least 3 blocks
+  above the sea (easing back by 128), so the spawn point is dry.
+- **Caves:** the two worm systems cost about 0.5 ms more per chunk on a worker
+  thread. Tunnel mouths are stored as air in the saved chunk like any block;
+  existing saves keep their old caves.
+- **Trees:** the earlier fixed templates remain only for custom configs and are
+  no longer used by the built-in world. Tree density per biome is set in the
+  default config (for example plains 10%, hills 24%, sequoia 72%).

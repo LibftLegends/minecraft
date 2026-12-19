@@ -30,7 +30,7 @@ static bool world_spawner_position_in_barrier(const World *world,
 
 namespace
 {
-	static const uint32_t WORLD_SPAWNER_MAGIC = 0x57535031U;
+	[[maybe_unused]] static const uint32_t WORLD_SPAWNER_MAGIC = 0x57535031U;
 	static const uint32_t WORLD_SPAWNER_VERSION = 1U;
 	static const uint64_t WORLD_SPAWNER_FNV_OFFSET = 14695981039346656037ULL;
 	static const uint64_t WORLD_SPAWNER_FNV_PRIME = 1099511628211ULL;

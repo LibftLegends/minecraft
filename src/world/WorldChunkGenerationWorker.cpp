@@ -1003,7 +1003,7 @@ int32_t WorldChunkGenerationWorker::apply_feature_plans(WorldChunk &chunk,
 		{
 			const bool fallback = attempt == 144;
 			const int32_t center_x = fallback ? 8 : 2
-				+ static_cast<int32_t>((hash + attempt) % 12U);
+				+ static_cast<int32_t>((hash + static_cast<uint64_t>(attempt)) % 12U);
 			const int32_t center_z = fallback ? 8 : 2 + static_cast<int32_t>(
 				((hash >> 16U) + static_cast<uint64_t>(attempt) * 7U) % 12U);
 			int32_t ground_y = -1;
@@ -1278,8 +1278,10 @@ namespace
 							++local_x)
 						{
 							const std::size_t index = (static_cast<std::size_t>(local_z)
-								* GAME_VOXEL_CHUNK_HEIGHT + local_y)
-								* GAME_VOXEL_CHUNK_WIDTH + local_x;
+								* GAME_VOXEL_CHUNK_HEIGHT
+								+ static_cast<std::size_t>(local_y))
+								* GAME_VOXEL_CHUNK_WIDTH
+								+ static_cast<std::size_t>(local_x);
 							const uint8_t value = light.get(local_x, local_y, local_z);
 							if (value == snapshot.existing_light[index])
 								continue ;
@@ -1560,12 +1562,13 @@ namespace
 		int32_t local_z) noexcept
 	{
 		uint16_t &first_y_plus_one = scratch.first_direct_sky_y_plus_one[
-			local_z * GAME_VOXEL_CHUNK_WIDTH + local_x];
+			static_cast<std::size_t>(local_z * GAME_VOXEL_CHUNK_WIDTH + local_x)];
 
 		if (first_y_plus_one == 0U)
 		{
 			const std::size_t column = static_cast<std::size_t>(local_z)
-				* GAME_VOXEL_CHUNK_HEIGHT * GAME_VOXEL_CHUNK_WIDTH + local_x;
+				* GAME_VOXEL_CHUNK_HEIGHT * GAME_VOXEL_CHUNK_WIDTH
+				+ static_cast<std::size_t>(local_x);
 			int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 1;
 			while (y >= 0)
 			{
@@ -2611,8 +2614,10 @@ std::unique_ptr<WorldGenerationPipeline::Result> WorldChunkGenerationWorker::pro
 	voxel_light_update_config light_config;
 	ft_bool light_complete;
 	int32_t error_code;
-#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
+#if defined(DEBUG)
 	std::chrono::steady_clock::time_point light_step_start;
+#endif
+#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
 	std::chrono::steady_clock::time_point mesh_start;
 #endif
 

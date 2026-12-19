@@ -24,12 +24,19 @@
 
 namespace
 {
+	template <typename ByteContainer>
+	auto byte_iterator(ByteContainer &bytes, uint64_t offset) noexcept
+		-> decltype(bytes.begin())
+	{
+		return (bytes.begin() + static_cast<std::ptrdiff_t>(offset));
+	}
+
 	static const std::size_t SESSION_SNAPSHOT_MAX_BYTES =
 		128U * 1024U * 1024U;
 	/* Magic and version, 16 header fields, output session ID, and checksum. */
 	static constexpr std::size_t SESSION_SNAPSHOT_MAX_FIXED_BYTES =
 		2U * sizeof(uint32_t) + 18U * sizeof(uint64_t);
-	static const uint32_t SESSION_SNAPSHOT_VERSION = 5U;
+	[[maybe_unused]] static const uint32_t SESSION_SNAPSHOT_VERSION = 5U;
 	static const uint32_t SESSION_SNAPSHOT_VERSION_WITH_JOURNAL = 6U;
 	static const uint32_t SESSION_SNAPSHOT_VERSION_WITH_CARDS = 7U;
 	static const uint32_t SESSION_SNAPSHOT_VERSION_WITH_REGENERATION_RULES = 8U;
@@ -273,7 +280,7 @@ namespace
 		{
 			try
 			{
-				bytes.resize(FT_UINT64_TO_NATIVE_SIZE_CAST(file_size));
+				bytes.resize(static_cast<std::size_t>(file_size));
 			}
 			catch (const std::bad_alloc &)
 			{
@@ -1196,9 +1203,9 @@ static int32_t game_session_persistence_load_validated_snapshot(
 	{
 		try
 		{
-			staged_entity_state.assign(bytes.begin() + payload_end,
-				bytes.begin() + payload_end
-					+ FT_UINT64_TO_NATIVE_SIZE_CAST(entity_state_size));
+			staged_entity_state.assign(byte_iterator(bytes, payload_end),
+				byte_iterator(bytes, payload_end
+					+ FT_UINT64_TO_NATIVE_SIZE_CAST(entity_state_size)));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1210,11 +1217,11 @@ static int32_t game_session_persistence_load_validated_snapshot(
 		try
 		{
 			staged_crop_growth_policy_state.assign(
-				bytes.begin() + payload_end
-					+ FT_UINT64_TO_NATIVE_SIZE_CAST(entity_state_size),
-				bytes.begin() + payload_end
+				byte_iterator(bytes, payload_end
+					+ FT_UINT64_TO_NATIVE_SIZE_CAST(entity_state_size)),
+				byte_iterator(bytes, payload_end
 					+ FT_UINT64_TO_NATIVE_SIZE_CAST(entity_state_size)
-					+ FT_UINT64_TO_NATIVE_SIZE_CAST(crop_growth_policy_size));
+					+ FT_UINT64_TO_NATIVE_SIZE_CAST(crop_growth_policy_size)));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1226,11 +1233,11 @@ static int32_t game_session_persistence_load_validated_snapshot(
 		try
 		{
 			staged_revision_server_state.assign(
-				bytes.begin() + reader.size
+				byte_iterator(bytes, reader.size
 					- FT_UINT64_TO_NATIVE_SIZE_CAST(host_config_state_size)
-					- FT_UINT64_TO_NATIVE_SIZE_CAST(revision_server_state_size),
-				bytes.begin() + reader.size
-					- FT_UINT64_TO_NATIVE_SIZE_CAST(host_config_state_size));
+					- FT_UINT64_TO_NATIVE_SIZE_CAST(revision_server_state_size)),
+				byte_iterator(bytes, reader.size
+					- FT_UINT64_TO_NATIVE_SIZE_CAST(host_config_state_size)));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1242,9 +1249,9 @@ static int32_t game_session_persistence_load_validated_snapshot(
 		try
 		{
 			staged_host_config_state.assign(
-				bytes.begin() + reader.size
-					- FT_UINT64_TO_NATIVE_SIZE_CAST(host_config_state_size),
-				bytes.begin() + reader.size);
+				byte_iterator(bytes, reader.size
+					- FT_UINT64_TO_NATIVE_SIZE_CAST(host_config_state_size)),
+				byte_iterator(bytes, reader.size));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1314,9 +1321,9 @@ static int32_t game_session_persistence_load_validated_snapshot(
 
 		try
 		{
-			staged_card_session_state.assign(bytes.begin() + card_offset,
-				bytes.begin() + card_offset
-					+ FT_UINT64_TO_NATIVE_SIZE_CAST(card_session_size));
+			staged_card_session_state.assign(byte_iterator(bytes, card_offset),
+				byte_iterator(bytes, card_offset
+					+ FT_UINT64_TO_NATIVE_SIZE_CAST(card_session_size)));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1333,9 +1340,10 @@ static int32_t game_session_persistence_load_validated_snapshot(
 
 		try
 		{
-			staged_regeneration_rules_state.assign(bytes.begin() + rules_offset,
-				bytes.begin() + rules_offset
-					+ FT_UINT64_TO_NATIVE_SIZE_CAST(regeneration_rules_size));
+			staged_regeneration_rules_state.assign(
+				byte_iterator(bytes, rules_offset),
+				byte_iterator(bytes, rules_offset
+					+ FT_UINT64_TO_NATIVE_SIZE_CAST(regeneration_rules_size)));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1351,9 +1359,9 @@ static int32_t game_session_persistence_load_validated_snapshot(
 		try
 		{
 			staged_chunk_instability_state.assign(
-				bytes.begin() + instability_offset,
-				bytes.begin() + instability_offset
-					+ FT_UINT64_TO_NATIVE_SIZE_CAST(chunk_instability_size));
+				byte_iterator(bytes, instability_offset),
+				byte_iterator(bytes, instability_offset
+					+ FT_UINT64_TO_NATIVE_SIZE_CAST(chunk_instability_size)));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1370,7 +1378,8 @@ static int32_t game_session_persistence_load_validated_snapshot(
 		try
 		{
 			staged_revision_metadata_state.assign(
-				bytes.begin() + metadata_offset, bytes.begin() + metadata_end);
+				byte_iterator(bytes, metadata_offset),
+				byte_iterator(bytes, metadata_end));
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -1384,8 +1393,8 @@ static int32_t game_session_persistence_load_validated_snapshot(
 
 		try
 		{
-			staged_fluid_state.assign(bytes.begin() + fluid_offset,
-				bytes.begin() + payload_end);
+			staged_fluid_state.assign(byte_iterator(bytes, fluid_offset),
+				byte_iterator(bytes, payload_end));
 		}
 		catch (const std::bad_alloc &)
 		{

@@ -24,6 +24,7 @@ class ApplicationOptions
 	bool validate_voxel_determinism_mode;
 	bool validate_world_scale_mode;
 	bool validate_caves_mode;
+	bool validate_biomes_mode;
 	bool validate_voxel_configuration_mode;
 	bool validate_world_revision_mode;
 	bool validate_item_catalog_mode;

@@ -1041,7 +1041,7 @@ int32_t MinecraftItemCatalog::validate_content_coverage(
 		!= this->definitions_.get_item_definitions().size())
 	{
 		std::fprintf(stderr,
-			"item-catalog: policy count mismatch rules=%zu policy=%llu definitions=%zu\n",
+			"item-catalog: policy count mismatch rules=%zu policy=%llu definitions=" FT_UINT64_DECIMAL_FORMAT "\n",
 			this->content_rules_.size(),
 			static_cast<unsigned long long>(policy_item_count),
 			this->definitions_.get_item_definitions().size());

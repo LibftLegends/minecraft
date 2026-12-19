@@ -55,15 +55,17 @@ namespace
 
 	std::size_t block_section_offset(int32_t x, int32_t y, int32_t z) noexcept
 	{
-		return ((static_cast<std::size_t>(z) * SECTION_HEIGHT
-			+ y % SECTION_HEIGHT) * GAME_VOXEL_CHUNK_WIDTH + x);
+		return ((static_cast<std::size_t>(z) * static_cast<std::size_t>(SECTION_HEIGHT)
+			+ static_cast<std::size_t>(y % SECTION_HEIGHT))
+			* static_cast<std::size_t>(GAME_VOXEL_CHUNK_WIDTH)
+			+ static_cast<std::size_t>(x));
 	}
 }
 
 uint32_t WorldChunkReadState::block_at(int32_t x, int32_t y, int32_t z)
 const noexcept
 {
-	return ((*this->block_sections[y / SECTION_HEIGHT])[
+	return ((*this->block_sections[static_cast<std::size_t>(y / SECTION_HEIGHT)])[
 		block_section_offset(x, y, z)]);
 }
 
@@ -84,9 +86,11 @@ int32_t WorldChunkReadState::materialize_blocks(
 	{
 		for (int32_t y = 0; y < GAME_VOXEL_CHUNK_HEIGHT; ++y)
 		{
-			const BlockSection &section = *this->block_sections[y / SECTION_HEIGHT];
+			const BlockSection &section = *this->block_sections[
+				static_cast<std::size_t>(y / SECTION_HEIGHT)];
 			const std::size_t destination =
-				(static_cast<std::size_t>(z) * GAME_VOXEL_CHUNK_HEIGHT + y)
+				(static_cast<std::size_t>(z) * GAME_VOXEL_CHUNK_HEIGHT
+					+ static_cast<std::size_t>(y))
 				* GAME_VOXEL_CHUNK_WIDTH;
 			std::copy_n(section.data() + block_section_offset(0, y, z),
 				GAME_VOXEL_CHUNK_WIDTH, output.data() + destination);
@@ -466,12 +470,14 @@ int32_t WorldChunk::publish_read_state() noexcept
 				{
 					const std::size_t source =
 						(static_cast<std::size_t>(z) * GAME_VOXEL_CHUNK_HEIGHT
-							+ index * SECTION_HEIGHT) * GAME_VOXEL_CHUNK_WIDTH;
+							+ static_cast<std::size_t>(index) * SECTION_HEIGHT)
+						* GAME_VOXEL_CHUNK_WIDTH;
 					std::copy_n(blocks.data() + source,
 						SECTION_HEIGHT * GAME_VOXEL_CHUNK_WIDTH,
 						section->data() + block_section_offset(0, 0, z));
 				}
-				next_state->block_sections[index] = std::move(section);
+				next_state->block_sections[static_cast<std::size_t>(index)]
+					= std::move(section);
 			}
 		}
 		samples = std::make_shared<std::vector<uint8_t>>(CHUNK_CELLS);
@@ -566,7 +572,8 @@ int32_t WorldChunk::prepare_read_state_after_block_edits(const WorldChunkBlockEd
 		for (std::size_t index = 0U; index < count; ++index)
 		{
 			const WorldChunkBlockEdit &edit = edits[index];
-			const int32_t section_index = edit.local_y / SECTION_HEIGHT;
+			const std::size_t section_index
+				= static_cast<std::size_t>(edit.local_y / SECTION_HEIGHT);
 			auto &section = touched_sections[section_index];
 			if (section == nullptr)
 			{

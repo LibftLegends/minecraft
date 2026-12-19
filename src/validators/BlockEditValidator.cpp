@@ -644,10 +644,10 @@ namespace
 		initialize_sealed_light_snapshot(snapshot);
 		for (int32_t x = 0; x < GAME_VOXEL_CHUNK_WIDTH; ++x)
 		{
-			snapshot.blocks[row + x] = GAME_VOXEL_AIR_BLOCK;
+			snapshot.blocks[row + static_cast<std::size_t>(x)] = GAME_VOXEL_AIR_BLOCK;
 			const int32_t distance = std::min(std::abs(x - removed_x),
 				std::abs(x - surviving_x));
-			snapshot.existing_light[row + x] = voxel_light_pack(0U,
+			snapshot.existing_light[row + static_cast<std::size_t>(x)] = voxel_light_pack(0U,
 				static_cast<uint8_t>(std::max(0, emission - distance)));
 		}
 		snapshot.blocks[row + surviving_x] = emitter;
@@ -693,12 +693,12 @@ namespace
 		{
 			const uint8_t expected = voxel_light_pack(0U,
 				static_cast<uint8_t>(std::max(0, emission - std::abs(x - surviving_x))));
-			if (samples[row + x] != expected)
+			if (samples[row + static_cast<std::size_t>(x)] != expected)
 			{
 				std::fprintf(stderr, "block-edit: surviving emitter mismatch x=%d "
 					"expected=%u actual=%u nodes=" FT_UINT64_DECIMAL_FORMAT "\n",
 					x, static_cast<unsigned int>(expected),
-					static_cast<unsigned int>(samples[row + x]),
+					static_cast<unsigned int>(samples[row + static_cast<std::size_t>(x)]),
 					result->light_scanned_cells);
 				return (ApplicationError::fail("block-edit surviving emitter light", 1));
 			}
@@ -2261,11 +2261,9 @@ int BlockEditValidator::validate_interior_emissive_edit(World &world) noexcept
 int BlockEditValidator::validate_boundary_edit(World &world) noexcept
 {
 	const int32_t x = GAME_VOXEL_CHUNK_WIDTH - 1;
-	const int32_t z = -6;
-	const int32_t chunk_x = WorldCoordinates::floor_divide(x,
-		GAME_VOXEL_CHUNK_WIDTH);
-	const int32_t chunk_z = WorldCoordinates::floor_divide(z,
-		GAME_VOXEL_CHUNK_DEPTH);
+	int32_t z = -6;
+	int32_t chunk_x;
+	int32_t chunk_z;
 	const int32_t offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 	uint64_t previous_revisions[4];
 	uint64_t previous_light_revisions[4];
@@ -2293,6 +2291,30 @@ int BlockEditValidator::validate_boundary_edit(World &world) noexcept
 	int32_t index;
 	int32_t error_code;
 
+	/* An edit on the chunk edge only gives the neighbour a light update when a
+	 * cell across the border can receive light, so the opaque-removal check at
+	 * the end needs a row where the neighbouring column is lower. Which row that
+	 * is depends on the terrain, so pick it instead of hard-coding it. */
+	{
+		int32_t candidate = -GAME_VOXEL_CHUNK_DEPTH;
+		double here_top;
+		double across_top;
+
+		while (candidate < GAME_VOXEL_CHUNK_DEPTH)
+		{
+			if (world.surface_top_at(x, candidate, &here_top)
+				&& world.surface_top_at(x + 1, candidate, &across_top)
+				&& std::floor(here_top) >= 75.0
+				&& std::floor(across_top) <= std::floor(here_top) - 1.0)
+			{
+				z = candidate;
+				break ;
+			}
+			candidate += 1;
+		}
+	}
+	chunk_x = WorldCoordinates::floor_divide(x, GAME_VOXEL_CHUNK_WIDTH);
+	chunk_z = WorldCoordinates::floor_divide(z, GAME_VOXEL_CHUNK_DEPTH);
 	if (world.surface_top_at(x, z, &surface_top) == false)
 		return (ApplicationError::fail("block-edit boundary surface", 1));
 	y = static_cast<int32_t>(std::floor(surface_top + 1.0));
@@ -2685,6 +2707,13 @@ int BlockEditValidator::validate_solid_neighbor_geometry(World &world) noexcept
 	if (error_code != FT_ERR_SUCCESS)
 		return (ApplicationError::fail(
 			"block-edit solid-neighbor geometry remesh", error_code));
+	/* The neighbour may publish a geometry preview before its light settles.
+	 * Let the pipeline converge before asserting on the published light. */
+	error_code = BlockEditValidator::wait_for_boundary_idle(world, world_x,
+		world_z);
+	if (error_code != FT_ERR_SUCCESS)
+		return (ApplicationError::fail(
+			"block-edit solid-neighbor settle", error_code));
 	if (world.block_id_at(neighbour_x, y, world_z, &neighbour_block) == false
 		|| neighbour_block == air_block)
 		return (ApplicationError::fail("block-edit solid-neighbor preserved", 1));

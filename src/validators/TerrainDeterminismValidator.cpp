@@ -136,23 +136,35 @@ int TerrainDeterminismValidator::validate() const
 		|| wet_generation_config.set_water_chance_percent(100U)
 			!= FT_ERR_SUCCESS)
 		return (1);
+	/* Reed grows on a shore, so it can only appear in chunks that touch the
+	 * sea. Scan a strip of chunks for each seed instead of one fixed chunk,
+	 * since coasts are rare in a world whose land sits well above sea level. */
 	for (uint32_t seed_index = 0U; seed_index < 16U && !paper_reed_found;
 		++seed_index)
 	{
-		game_voxel_chunk chunk;
 		char seed[48];
-		if (chunk.initialize() != FT_ERR_SUCCESS)
-			return (1);
+
 		std::snprintf(seed, sizeof(seed), "paper-reed-seed-%u", seed_index);
-		const int32_t sample_x = static_cast<int32_t>(seed_index % 4U) * 4096;
-		const int32_t sample_z = static_cast<int32_t>(seed_index / 4U) * 4096;
-		error_code = voxel_generate_chunk(chunk, sample_x, sample_z, seed,
-			wet_generation_config);
-		if (error_code == FT_ERR_SUCCESS)
-			error_code = chunk_contains_paper_reed(chunk, &paper_reed_found);
-		(void)chunk.destroy();
-		if (error_code != FT_ERR_SUCCESS)
-			return (1);
+		for (uint32_t strip_index = 0U; strip_index < 96U
+			&& !paper_reed_found; ++strip_index)
+		{
+			game_voxel_chunk chunk;
+
+			if (chunk.initialize() != FT_ERR_SUCCESS)
+				return (1);
+			const int32_t sample_x = static_cast<int32_t>(seed_index % 4U)
+				* 4096 + static_cast<int32_t>(strip_index) * 64;
+			const int32_t sample_z = static_cast<int32_t>(seed_index / 4U)
+				* 4096;
+			error_code = voxel_generate_chunk(chunk, sample_x, sample_z, seed,
+				wet_generation_config);
+			if (error_code == FT_ERR_SUCCESS)
+				error_code = chunk_contains_paper_reed(chunk,
+						&paper_reed_found);
+			(void)chunk.destroy();
+			if (error_code != FT_ERR_SUCCESS)
+				return (1);
+		}
 	}
 	if (!paper_reed_found)
 	{

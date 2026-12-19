@@ -720,7 +720,7 @@ int32_t WorldGenerationResultCommitter::create_chunk_from_stream_result(WorldChu
 		mesh_light_range(slot->mesh, &light_min, &light_max, &light_nonzero);
 		std::fprintf(stderr,
 			"[Analytics][World] generated_mesh_light chunk=(%d,%d) "
-			"vertices=%zu min=%u max=%u nonzero=%zu ready=%d\n",
+			"vertices=" FT_UINT64_DECIMAL_FORMAT " min=%u max=%u nonzero=%zu ready=%d\n",
 			slot->chunk_x, slot->chunk_z, slot->mesh.vertices.size(),
 			static_cast<unsigned int>(light_min),
 			static_cast<unsigned int>(light_max), light_nonzero,
@@ -753,7 +753,8 @@ int32_t WorldGenerationResultCommitter::create_chunk_from_stream_result(WorldChu
 	{
 		std::fprintf(stderr,
 			"[WorldGen] zero-light generated publication chunk=(%d,%d) "
-			"content=%u light=%u input=%u computed=%u vertices=%zu\n",
+			"content=%u light=%u input=%u computed=%u vertices="
+			FT_UINT64_DECIMAL_FORMAT "\n",
 			slot->chunk_x, slot->chunk_z, slot->content_version,
 			slot->light_version, slot->light_input_version,
 			slot->computed_light_input_version, slot->mesh.vertices.size());

@@ -73,10 +73,12 @@ namespace
 			|| y < 0 || y >= GAME_VOXEL_CHUNK_HEIGHT)
 			return ;
 		const uint32_t column = snapshot.lighting_ring_offsets[
-			static_cast<std::size_t>(z + halo) * edge + x + halo];
+			static_cast<std::size_t>(z + halo) * edge
+			+ static_cast<std::size_t>(x + halo)];
 		if (column == UINT32_MAX)
 			return ;
-		const std::size_t opening = static_cast<std::size_t>(column) + y;
+		const std::size_t opening = static_cast<std::size_t>(column)
+			+ static_cast<std::size_t>(y);
 		if (snapshot.lighting_blocks[opening] != GAME_VOXEL_AIR_BLOCK)
 			return ;
 		constexpr int32_t offsets[6][3] = {{0, 1, 0}, {0, -1, 0},

@@ -205,10 +205,19 @@ debug:
 
 internal-debug: $(NAME_DEBUG)
 
+# Linker response file writer. `$(file)` needs GNU Make 4.0+, which is not what
+# macOS ships (3.81 ignores it silently, so the link then fails). Older makes
+# write the file from the shell instead. Make 4+ behaviour is unchanged.
+ifeq ($(filter 3.%,$(MAKE_VERSION)),)
+write_response_file = $(if $(or $(filter 1,$(BUILD_PLAN_MODE)),$(findstring n,$(firstword $(MAKEFLAGS)))),,$(file >$(1),$(2)))
+else
+write_response_file = @if [ "$(BUILD_PLAN_MODE)" != "1" ]; then printf '%s\n' $(2) > "$(1)"; fi
+endif
+
 $(TARGET): $(OBJS) $(LIBFT_LINK_LIB) $(FT_VOX_BUILD_CONFIG_INPUTS) | $(OBJ_DIR)/
 	@if [ "$(BUILD_PLAN_MODE)" = "1" ]; then printf '%s\n' "__BUILD_PLAN__|link|minecraft|Minecraft|$@"; else printf '\033[1;35m[MINECRAFT] Linking %s\033[0m\n' "$@"; fi
 	@$(MKDIR) "$(dir $@)"
-	$(if $(or $(filter 1,$(BUILD_PLAN_MODE)),$(findstring n,$(firstword $(MAKEFLAGS)))),,$(file >$(OBJ_DIR)/$(notdir $@).rsp,$(OBJS) $(LIBFT_LINK_FLAGS)))
+	$(call write_response_file,$(OBJ_DIR)/$(notdir $@).rsp,$(OBJS) $(LIBFT_LINK_FLAGS))
 	@$(CC) $(CFLAGS) -o $@ @$(OBJ_DIR)/$(notdir $@).rsp $(LDFLAGS)
 	@printf '\033[1;35m[MINECRAFT] Link ready: %s\033[0m\n' "$@"
 # GNU Make executes recursive recipe lines even during a dry run. Keep the
@@ -223,7 +232,7 @@ $(TEST_NAME): $(TEST_OBJS) $(OBJS_NO_MAIN) $(TARGET) $(LIBFT_FULL_LIB) \
         $(FT_VOX_BUILD_CONFIG_INPUTS) | $(OBJ_DIR_TEST)/
 	@if [ "$(BUILD_PLAN_MODE)" = "1" ]; then printf '%s\n' "__BUILD_PLAN__|link|minecraft|MinecraftTest|$@"; else printf '\033[1;35m[MINECRAFT][Test] Linking %s\033[0m\n' "$@"; fi
 	@$(MKDIR) "$(dir $@)"
-	$(if $(or $(filter 1,$(BUILD_PLAN_MODE)),$(findstring n,$(firstword $(MAKEFLAGS)))),,$(file >$(OBJ_DIR_TEST)/$(notdir $@).rsp,$(TEST_OBJS) $(OBJS_NO_MAIN) $(LIBFT_LINK_FLAGS)))
+	$(call write_response_file,$(OBJ_DIR_TEST)/$(notdir $@).rsp,$(TEST_OBJS) $(OBJS_NO_MAIN) $(LIBFT_LINK_FLAGS))
 	@$(CC) $(CFLAGS) -o $@ @$(OBJ_DIR_TEST)/$(notdir $@).rsp $(LDFLAGS)
 	@printf '\033[1;35m[MINECRAFT][Test] Link ready: %s\033[0m\n' "$@"
 
