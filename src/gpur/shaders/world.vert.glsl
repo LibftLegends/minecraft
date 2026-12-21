@@ -11,6 +11,7 @@ uniform vec3 u_chunk_offset;
 out vec2 v_uv_tile;
 out float v_shade;
 out float v_light;
+out float v_view_distance;
 flat out uint v_block_id;
 flat out uint v_face;
 
@@ -23,7 +24,9 @@ uniform int u_sky_darkening;
 
 void main()
 {
-    gl_Position = u_mvp * vec4(a_position + u_chunk_offset, 1.0);
+    vec3 relative_position = a_position + u_chunk_offset;
+    v_view_distance = length(relative_position);
+    gl_Position = u_mvp * vec4(relative_position, 1.0);
     v_uv_tile = vec2(a_texcoord);
     v_shade = a_face < 6u ? SHADE[a_face] : 0.72;
     v_block_id = a_block_id;

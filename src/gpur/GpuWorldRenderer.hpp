@@ -90,7 +90,10 @@ class GpuWorldRenderer
 		GLint twilight = -1;
 	};
 	SkyUniforms _sky_uniforms;
+	GLint _u_fog_color = -1;
+	GLint _u_fog_range = -1;
 	AtmosphereState _atmosphere = GpuAtmosphere::state_at(0.25);
+	FogParameters _fog = GpuAtmosphere::fog_for(_atmosphere, 260.0);
 	std::chrono::steady_clock::time_point _clock_start
 		= std::chrono::steady_clock::now();
 	uint64_t _barrier_selection_revision;

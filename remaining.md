@@ -67,7 +67,7 @@ The shaders total about 200 lines.
 | Directional lighting | Partial | Voxel sky and block light, plus fixed per-face shade constants. No sun direction. |
 | Shadows | **Missing** | `shadow.frag` is only a blob under entities. No shadow map. |
 | SSAO | **Missing** | Zero references. |
-| Far fog | **Missing** | Zero references. |
+| Far fog | **Done** | The world shader (terrain and water) and the entity shader blend to the atmosphere's fog colour, the horizon colour of the sky, from 55% to 96% of the render distance, so the edge of the loaded chunks never shows and the fog follows the time of day. Clouds dim and warm with the day. `--validate-sky` checks the fog range and colours; GLSL syntax-checked with `glslc`. Not seen on a real GPU yet. |
 | Transparent water | Partial | Water is flat color with alpha 0.6 (block id 8). No refraction or depth tint. |
 | Sky shader | **Done** | `GpuAtmosphere` models a 20 minute day (sun path, daylight, twilight, zenith and horizon colours, fog colour). The sky fragment shader rebuilds each pixel's world-space view direction from the camera basis (`GpuMvpBuilder::view_basis`) and draws a zenith to horizon gradient, a sun disc and halo, a warm sunrise and sunset glow, a moon and stars. The night also darkens the world's sky light (`u_sky_darkening`, up to 11 levels). `FT_VOX_DAY_FRACTION=0..1` pins the time of day. Shader maths was checked with a CPU port and rendered at several times of day; GLSL syntax-checked with `glslc`. `--validate-sky`. |
 | Underwater visuals | **Missing** | A `tint` shader exists, but I found no underwater filter or reduced-visibility fog. |

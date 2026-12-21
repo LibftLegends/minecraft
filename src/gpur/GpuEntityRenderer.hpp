@@ -7,6 +7,7 @@
 # include "../../src/camera/Camera.hpp"
 # include "../../src/entities/EntityModel.hpp"
 # include "../../src/gpur/GlslLoader.hpp"
+# include "../../src/gpur/GpuAtmosphere.hpp"
 # include "../../src/world/World.hpp"
 # include "../ft_vox.hpp"
 # include <string>
@@ -28,13 +29,16 @@ class GpuEntityRenderer
 
 	bool initialize(const std::string &shader_dir);
 	void destroy();
-	void render(const Camera &camera, const World &world, const float *mvp);
+	void render(const Camera &camera, const World &world, const float *mvp,
+		const FogParameters &fog);
 
   private:
 	ft_gpu_shader _shader;
 	GLuint _vao;
 	GLuint _vbo;
 	GLint _u_mvp;
+	GLint _u_fog_color = -1;
+	GLint _u_fog_range = -1;
 	std::size_t _capacity_bytes;
 	std::vector<EntityModelVertex> _vertices;
 };

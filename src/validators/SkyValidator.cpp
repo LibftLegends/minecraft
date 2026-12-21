@@ -155,9 +155,30 @@ int SkyValidator::validate() const
 		if (std::fabs(advance - 0.25) > 1e-6)
 			return (fail("the day does not advance at the configured rate"));
 	}
+	/* Fog hides the edge of the loaded world and matches the horizon. */
+	{
+		const FogParameters fog = GpuAtmosphere::fog_for(noon, 260.0);
+		const FogParameters short_fog = GpuAtmosphere::fog_for(noon, 100.0);
+		float day_tint[3];
+		float night_tint[3];
+
+		if (fog.start <= 0.0f || fog.start >= fog.end || fog.end >= 260.0f
+			|| fog.end < 240.0f)
+			return (fail("fog does not fully cover the last chunks"));
+		if (short_fog.end >= 100.0f || short_fog.start >= short_fog.end)
+			return (fail("fog does not follow the render distance"));
+		for (int channel = 0; channel < 3; ++channel)
+			if (!near(fog.color[channel], noon.horizon_color[channel], 1e-6f))
+				return (fail("fog colour differs from the horizon"));
+		GpuAtmosphere::cloud_tint(day_tint, noon);
+		GpuAtmosphere::cloud_tint(night_tint, midnight);
+		for (int channel = 0; channel < 3; ++channel)
+			if (day_tint[channel] < 0.99f || night_tint[channel] > 0.3f)
+				return (fail("clouds should be bright by day and dark at night"));
+	}
 	if (check_basis(0.0, 0.0) != 0 || check_basis(1.3, 0.4) != 0
 		|| check_basis(-2.0, -0.7) != 0 || check_basis(3.0, 1.2) != 0)
 		return (1);
-	std::printf("sky: ok sun path, day and night, twilight, periodic day, camera basis\n");
+	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, camera basis\n");
 	return (0);
 }

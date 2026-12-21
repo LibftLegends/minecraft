@@ -49,6 +49,7 @@ bool GpuCloudRenderer::initialize(const std::string &shader_dir)
 	_u_offset = _shader.uniform("u_offset");
 	_u_alpha = _shader.uniform("u_alpha");
 	_u_fade_range = _shader.uniform("u_fade_range");
+	_u_tint = _shader.uniform("u_tint");
 	glGenVertexArrays(1, &_vao);
 	glGenBuffers(1, &_vbo);
 	glBindVertexArray(_vao);
@@ -85,7 +86,8 @@ void GpuCloudRenderer::destroy()
 	_vertices.clear();
 }
 
-void GpuCloudRenderer::render(const Camera &camera, const float *mvp)
+void GpuCloudRenderer::render(const Camera &camera, const float *mvp,
+	const float tint[3])
 {
 	const double time_seconds = std::chrono::duration<double>(
 		std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -124,6 +126,7 @@ void GpuCloudRenderer::render(const Camera &camera, const float *mvp)
 		static_cast<float>(static_cast<double>(_anchor_cell_z) * cell_size
 			- camera.z));
 	glUniform1f(_u_alpha, CLOUD_ALPHA);
+	glUniform3fv(_u_tint, 1, tint);
 	glUniform2f(_u_fade_range, 170.0f, 235.0f);
 	glBindVertexArray(_vao);
 	glDisable(GL_CULL_FACE);

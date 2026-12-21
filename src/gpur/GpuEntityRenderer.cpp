@@ -43,6 +43,8 @@ bool GpuEntityRenderer::initialize(const std::string &shader_dir)
 	if (_shader.initialize(vert.c_str(), frag.c_str()) != FT_ERR_SUCCESS)
 		return (false);
 	_u_mvp = _shader.uniform("u_mvp");
+	_u_fog_color = _shader.uniform("u_fog_color");
+	_u_fog_range = _shader.uniform("u_fog_range");
 	glGenVertexArrays(1, &_vao);
 	glGenBuffers(1, &_vbo);
 	glBindVertexArray(_vao);
@@ -79,7 +81,7 @@ void GpuEntityRenderer::destroy()
 }
 
 void GpuEntityRenderer::render(const Camera &camera, const World &world,
-	const float *mvp)
+	const float *mvp, const FogParameters &fog)
 {
 	const WorldEntityStore *store = world.entity_store();
 	std::vector<WorldEntitySnapshot> snapshots;
@@ -114,6 +116,8 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 	bytes = _vertices.size() * sizeof(EntityModelVertex);
 	_shader.use();
 	glUniformMatrix4fv(_u_mvp, 1, GL_FALSE, mvp);
+	glUniform3fv(_u_fog_color, 1, fog.color);
+	glUniform2f(_u_fog_range, fog.start, fog.end);
 	glBindVertexArray(_vao);
 	glBindBuffer(GL_ARRAY_BUFFER, _vbo);
 	if (bytes > _capacity_bytes)

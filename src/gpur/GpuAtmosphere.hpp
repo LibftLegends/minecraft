@@ -25,6 +25,15 @@ struct AtmosphereState
 	int sky_darkening;
 };
 
+/* Distance fog: nothing is fogged before `start`, everything is the fog
+ * colour from `end` on. */
+struct FogParameters
+{
+	float color[3];
+	float start;
+	float end;
+};
+
 class GpuAtmosphere
 {
   public:
@@ -36,6 +45,12 @@ class GpuAtmosphere
 	 * starts in the morning. FT_VOX_DAY_FRACTION in the environment pins it. */
 	static double day_fraction_at(double seconds);
 	static AtmosphereState state_at(double day_fraction);
+	/* Fog that fully hides the edge of a world drawn out to `render_distance`
+	 * blocks. */
+	static FogParameters fog_for(const AtmosphereState &state,
+		double render_distance);
+	/* Multiplier for the clouds' colours: dim blue at night, warm at dusk. */
+	static void cloud_tint(float out[3], const AtmosphereState &state);
 };
 
 #endif

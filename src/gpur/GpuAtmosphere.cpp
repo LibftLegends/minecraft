@@ -84,3 +84,27 @@ AtmosphereState GpuAtmosphere::state_at(double day_fraction)
 				* static_cast<double>(1.0f - state.daylight)));
 	return (state);
 }
+
+FogParameters GpuAtmosphere::fog_for(const AtmosphereState &state,
+	double render_distance)
+{
+	FogParameters fog;
+
+	for (int channel = 0; channel < 3; ++channel)
+		fog.color[channel] = state.fog_color[channel];
+	/* Fully fogged a little before the last loaded chunk so the edge of the
+	 * world never shows. */
+	fog.end = static_cast<float>(render_distance * 0.96);
+	fog.start = static_cast<float>(render_distance * 0.55);
+	return (fog);
+}
+
+void GpuAtmosphere::cloud_tint(float out[3], const AtmosphereState &state)
+{
+	static const float night[3] = {0.10f, 0.12f, 0.20f};
+	static const float day[3] = {1.0f, 1.0f, 1.0f};
+	static const float dusk[3] = {1.0f, 0.62f, 0.45f};
+
+	mix(out, night, day, state.daylight);
+	mix(out, out, dusk, state.twilight * 0.6f * state.daylight);
+}

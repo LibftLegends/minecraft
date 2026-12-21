@@ -23,7 +23,7 @@ class GpuCloudRenderer
 
 	bool initialize(const std::string &shader_dir);
 	void destroy();
-	void render(const Camera &camera, const float *mvp);
+	void render(const Camera &camera, const float *mvp, const float tint[3]);
 
   private:
 	ft_gpu_shader _shader;
@@ -33,6 +33,7 @@ class GpuCloudRenderer
 	GLint _u_offset;
 	GLint _u_alpha;
 	GLint _u_fade_range;
+	GLint _u_tint = -1;
 	GLsizei _vertex_count;
 	bool _built;
 	int32_t _anchor_cell_x;

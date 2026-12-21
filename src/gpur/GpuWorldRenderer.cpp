@@ -93,6 +93,8 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_tile_uvs = _world_shader.uniform("u_tile_uvs");
 	_u_fallback = _world_shader.uniform("u_fallback_colors");
 	_u_sky_darkening = _world_shader.uniform("u_sky_darkening");
+	_u_fog_color = _world_shader.uniform("u_fog_color");
+	_u_fog_range = _world_shader.uniform("u_fog_range");
 	_u_sky_size = _sky_shader.uniform("u_sky_size");
 	_sky_uniforms.cam_right = _sky_shader.uniform("u_cam_right");
 	_sky_uniforms.cam_up = _sky_shader.uniform("u_cam_up");
@@ -464,6 +466,10 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 					- _clock_start).count()));
 	_world_shader.use();
 	glUniform1i(_u_sky_darkening, _atmosphere.sky_darkening);
+	_fog = GpuAtmosphere::fog_for(_atmosphere, static_cast<double>(
+				world.active_render_distance));
+	glUniform3fv(_u_fog_color, 1, _fog.color);
+	glUniform2f(_u_fog_range, _fog.start, _fog.end);
 	draw_sky(camera);
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)
@@ -509,7 +515,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 		std::fprintf(stderr, "Analytics: GPU solid scope end failed (%d)\n",
 			analytics_error);
 	draw_player_shadow(camera, world, mvp);
-	_entities.render(camera, world, mvp);
+	_entities.render(camera, world, mvp, _fog);
 	analytics_error = RuntimeAnalytics::begin_scope(
 		RuntimeAnalyticsScope::GPU_WATER_FLUSH);
 	if (analytics_error != FT_ERR_SUCCESS)
@@ -525,7 +531,10 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU water scope end failed (%d)\n",
 			analytics_error);
-	_clouds.render(camera, mvp);
+	float cloud_tint[3];
+
+	GpuAtmosphere::cloud_tint(cloud_tint, _atmosphere);
+	_clouds.render(camera, mvp, cloud_tint);
 	draw_revision_barriers(camera, world, mvp);
 	draw_crosshair();
 }
