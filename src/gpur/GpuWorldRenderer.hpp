@@ -91,6 +91,8 @@ class GpuWorldRenderer
 	};
 	SkyUniforms _sky_uniforms;
 	GLint _u_fog_color = -1;
+	GLint _u_sun_dir = -1;
+	GLint _u_daylight = -1;
 	GLint _u_fog_range = -1;
 	AtmosphereState _atmosphere = GpuAtmosphere::state_at(0.25);
 	FogParameters _fog = GpuAtmosphere::fog_for(_atmosphere, 260.0);

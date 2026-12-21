@@ -94,6 +94,8 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_fallback = _world_shader.uniform("u_fallback_colors");
 	_u_sky_darkening = _world_shader.uniform("u_sky_darkening");
 	_u_fog_color = _world_shader.uniform("u_fog_color");
+	_u_sun_dir = _world_shader.uniform("u_sun_dir");
+	_u_daylight = _world_shader.uniform("u_daylight");
 	_u_fog_range = _world_shader.uniform("u_fog_range");
 	_u_sky_size = _sky_shader.uniform("u_sky_size");
 	_sky_uniforms.cam_right = _sky_shader.uniform("u_cam_right");
@@ -469,6 +471,8 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	_fog = GpuAtmosphere::fog_for(_atmosphere, static_cast<double>(
 				world.active_render_distance));
 	glUniform3fv(_u_fog_color, 1, _fog.color);
+	glUniform3fv(_u_sun_dir, 1, _atmosphere.sun_direction);
+	glUniform1f(_u_daylight, _atmosphere.daylight);
 	glUniform2f(_u_fog_range, _fog.start, _fog.end);
 	draw_sky(camera);
 	analytics_error = RuntimeAnalytics::end_scope();

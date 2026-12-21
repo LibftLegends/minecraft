@@ -64,7 +64,7 @@ The shaders total about 200 lines.
 | Requirement | Status | Notes |
 |---|---|---|
 | Render distance >= 260 | **Done** | The chunk cache grew from radius 12 to 17 (35x35 = 1,225 slots, 272 blocks) and `CHUNK_COUNT` now derives from it. The default and the settings slider run 14 to 272 blocks (default 260). The adaptive strategy may still lower it when frames are slow. `visible-distance` streams and checks 260 blocks (797 chunks). Frame time at 260 is not yet measured on a real GPU. |
-| Directional lighting | Partial | Voxel sky and block light, plus fixed per-face shade constants. No sun direction. |
+| Directional lighting | **Done** | The fixed per-face shade table is gone. The world vertex shader shades each face from its normal and the sun direction: ambient that favours upward faces, the sun's direct light scaled by daylight, and a faint moonlight at night, on top of the voxel sky and block light. Faces turned to a low sun glow at dawn and dusk. `GpuAtmosphere::face_shade` mirrors the GLSL and `--validate-sky` checks it (top vs bottom, sun-facing vs away, night vs day). Not seen on a real GPU yet. |
 | Shadows | **Missing** | `shadow.frag` is only a blob under entities. No shadow map. |
 | SSAO | **Missing** | Zero references. |
 | Far fog | **Done** | The world shader (terrain and water) and the entity shader blend to the atmosphere's fog colour, the horizon colour of the sky, from 55% to 96% of the render distance, so the edge of the loaded chunks never shows and the fog follows the time of day. Clouds dim and warm with the day. `--validate-sky` checks the fog range and colours; GLSL syntax-checked with `glslc`. Not seen on a real GPU yet. |

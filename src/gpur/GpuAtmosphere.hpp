@@ -51,6 +51,12 @@ class GpuAtmosphere
 		double render_distance);
 	/* Multiplier for the clouds' colours: dim blue at night, warm at dusk. */
 	static void cloud_tint(float out[3], const AtmosphereState &state);
+	/* Directional shading of a block face with the given outward normal: soft
+	 * ambient light that favours upward faces, the sun's direct light by day
+	 * and a faint moonlight at night. Mirrors world.vert.glsl. */
+	static float face_shade(const float normal[3], const AtmosphereState &state);
+	/* Normal of a mesh face index: west, east, down, up, north, south. */
+	static void face_normal(float out[3], int face);
 };
 
 #endif

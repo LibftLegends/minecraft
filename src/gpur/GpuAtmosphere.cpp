@@ -108,3 +108,27 @@ void GpuAtmosphere::cloud_tint(float out[3], const AtmosphereState &state)
 	mix(out, night, day, state.daylight);
 	mix(out, out, dusk, state.twilight * 0.6f * state.daylight);
 }
+
+float GpuAtmosphere::face_shade(const float normal[3], const AtmosphereState &state)
+{
+	const float sun = normal[0] * state.sun_direction[0]
+		+ normal[1] * state.sun_direction[1] + normal[2] * state.sun_direction[2];
+	const float sun_term = (sun > 0.0f ? sun : 0.0f) * state.daylight;
+	const float moon_term = (sun < 0.0f ? -sun : 0.0f) * (1.0f - state.daylight);
+	const float ambient = 0.58f + 0.12f * (normal[1] * 0.5f + 0.5f);
+	const float shade = ambient * (0.5f + 0.5f * state.daylight)
+		+ 0.38f * sun_term + 0.08f * moon_term;
+
+	return (shade > 1.0f ? 1.0f : shade);
+}
+
+void GpuAtmosphere::face_normal(float out[3], int face)
+{
+	static const float normals[6][3] = {{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f},
+		{0.0f, -1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f},
+		{0.0f, 0.0f, 1.0f}};
+	const int index = (face >= 0 && face < 6) ? face : 3;
+
+	for (int axis = 0; axis < 3; ++axis)
+		out[axis] = normals[index][axis];
+}

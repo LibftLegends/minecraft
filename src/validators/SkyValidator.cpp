@@ -176,9 +176,46 @@ int SkyValidator::validate() const
 			if (day_tint[channel] < 0.99f || night_tint[channel] > 0.3f)
 				return (fail("clouds should be bright by day and dark at night"));
 	}
+	/* Directional shading follows the sun. */
+	{
+		float up[3];
+		float down[3];
+		float east[3];
+		float west[3];
+
+		GpuAtmosphere::face_normal(up, 3);
+		GpuAtmosphere::face_normal(down, 2);
+		GpuAtmosphere::face_normal(east, 1);
+		GpuAtmosphere::face_normal(west, 0);
+		if (GpuAtmosphere::face_shade(up, noon) <= GpuAtmosphere::face_shade(down, noon)
+			|| GpuAtmosphere::face_shade(up, noon) < 0.95f)
+			return (fail("a sunlit top face should be the brightest, a bottom face dim"));
+		const AtmosphereState morning = GpuAtmosphere::state_at(0.04);
+		const AtmosphereState evening = GpuAtmosphere::state_at(0.46);
+
+		if (GpuAtmosphere::face_shade(east, morning) <= GpuAtmosphere::face_shade(west, morning) + 0.1f
+			|| GpuAtmosphere::face_shade(west, evening) <= GpuAtmosphere::face_shade(east, evening) + 0.1f)
+			return (fail("faces turned towards the sun should be lighter"));
+		if (GpuAtmosphere::face_shade(up, midnight) >= GpuAtmosphere::face_shade(up, noon) * 0.7f)
+			return (fail("night should be much darker than day"));
+		for (int face = 0; face < 6; ++face)
+		{
+			float normal[3];
+
+			GpuAtmosphere::face_normal(normal, face);
+			for (int step = 0; step <= 100; ++step)
+			{
+				const float shade = GpuAtmosphere::face_shade(normal,
+						GpuAtmosphere::state_at(static_cast<double>(step) / 100.0));
+
+				if (shade < 0.2f || shade > 1.0f)
+					return (fail("face shade out of range"));
+			}
+		}
+	}
 	if (check_basis(0.0, 0.0) != 0 || check_basis(1.3, 0.4) != 0
 		|| check_basis(-2.0, -0.7) != 0 || check_basis(3.0, 1.2) != 0)
 		return (1);
-	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, camera basis\n");
+	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, camera basis\n");
 	return (0);
 }
