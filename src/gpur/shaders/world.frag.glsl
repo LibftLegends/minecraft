@@ -63,6 +63,9 @@ vec4 shade_water(float light)
         vec2 slope = wave_slope(v_relative_position.xz + u_wave_origin, u_time);
         normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     }
+    // Seen from below, the surface faces down.
+    if (!gl_FrontFacing)
+        normal = -normal;
     float facing = clamp(dot(normal, view_dir), 0.0, 1.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
     vec3 reflected_dir = reflect(-view_dir, normal);

@@ -246,9 +246,23 @@ int SkyValidator::validate() const
 			}
 		}
 	}
+	/* Under water the view is short, blue-green and follows the daylight. */
+	{
+		const FogParameters day_water = GpuAtmosphere::underwater_fog(noon);
+		const FogParameters night_water = GpuAtmosphere::underwater_fog(midnight);
+		const FogParameters air = GpuAtmosphere::fog_for(noon, 260.0);
+
+		if (day_water.end > air.start || day_water.start >= day_water.end)
+			return (fail("underwater visibility should be far shorter than in air"));
+		if (day_water.color[2] <= day_water.color[0] * 3.0f
+			|| day_water.color[1] <= day_water.color[0])
+			return (fail("underwater fog should be blue-green"));
+		if (night_water.color[2] >= day_water.color[2] * 0.4f)
+			return (fail("underwater fog should darken at night"));
+	}
 	if (check_basis(0.0, 0.0) != 0 || check_basis(1.3, 0.4) != 0
 		|| check_basis(-2.0, -0.7) != 0 || check_basis(3.0, 1.2) != 0)
 		return (1);
-	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, camera basis\n");
+	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, underwater fog, camera basis\n");
 	return (0);
 }

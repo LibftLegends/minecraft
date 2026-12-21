@@ -328,20 +328,17 @@ void VoxelRenderer::draw_world_item_markers(ft_render_framebuffer &framebuffer,
 void VoxelRenderer::render_world_gpu(const Camera &camera, const World &world,
 	const RenderDebug *debug)
 {
-	uint32_t	eye_block;
 	int32_t analytics_error;
 
 	analytics_error = RuntimeAnalytics::begin_scope(RuntimeAnalyticsScope::VOXEL_RENDER_GPU);
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU render scope start failed (%d)\n",
 			analytics_error);
-	eye_block = 0U;
 	this->gpu.render(camera, world);
-	if (world.block_id_at(static_cast<int32_t>(std::floor(camera.x)),
-			static_cast<int32_t>(std::floor(camera.y)),
-			static_cast<int32_t>(std::floor(camera.z)), &eye_block)
-		&& eye_block == VOXEL_GENERATOR_WATER_BLOCK)
-		this->gpu.draw_tint(0.05f, 0.35f, 0.75f, 0.35f);
+	/* Most of the underwater look is the short fog drawn by the world pass; a
+	 * light blue wash on top completes it. */
+	if (GpuWorldRenderer::is_underwater(camera, world))
+		this->gpu.draw_tint(0.05f, 0.35f, 0.75f, 0.18f);
 	render_gpu_overlay(debug, camera, world);
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)

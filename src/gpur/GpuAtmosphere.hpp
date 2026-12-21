@@ -49,6 +49,9 @@ class GpuAtmosphere
 	 * blocks. */
 	static FogParameters fog_for(const AtmosphereState &state,
 		double render_distance);
+	/* Fog for a camera under water: a short, blue-green visibility range that
+	 * follows the daylight above. */
+	static FogParameters underwater_fog(const AtmosphereState &state);
 	/* Multiplier for the clouds' colours: dim blue at night, warm at dusk. */
 	static void cloud_tint(float out[3], const AtmosphereState &state);
 	/* Directional shading of a block face with the given outward normal: soft

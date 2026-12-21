@@ -34,6 +34,8 @@ class GpuWorldRenderer
 	void resize(int width, int height);
 	void render(const Camera &camera, const World &world);
 	size_t gpu_bytes() const;
+	/* True when the camera's eye is inside a water block. */
+	static bool is_underwater(const Camera &camera, const World &world);
 	bool uploaded_identity_matches(int32_t slot, uint64_t revision,
 		int32_t chunk_x, int32_t chunk_z, uint64_t voxel_revision) const;
 
@@ -104,6 +106,7 @@ class GpuWorldRenderer
 	WaterUniforms _water_uniforms;
 	SkyUniforms _sky_uniforms;
 	bool _debug_capture_done = false;
+	bool _underwater = false;
 	GLint _u_fog_color = -1;
 	GLint _u_sun_dir = -1;
 	GLint _u_daylight = -1;

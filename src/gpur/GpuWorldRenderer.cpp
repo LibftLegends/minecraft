@@ -543,6 +543,16 @@ static Camera gpu_debug_view(const Camera &camera)
 	return (view);
 }
 
+bool GpuWorldRenderer::is_underwater(const Camera &camera, const World &world)
+{
+	uint32_t eye_block = 0U;
+
+	return (world.block_id_at(static_cast<int32_t>(std::floor(camera.x)),
+			static_cast<int32_t>(std::floor(camera.y)),
+			static_cast<int32_t>(std::floor(camera.z)), &eye_block)
+		&& eye_block == VOXEL_GENERATOR_WATER_BLOCK);
+}
+
 void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 {
 	const Camera camera = gpu_debug_view(input_camera);
@@ -567,6 +577,18 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	glUniform1i(_u_sky_darkening, _atmosphere.sky_darkening);
 	_fog = GpuAtmosphere::fog_for(_atmosphere, static_cast<double>(
 				world.active_render_distance));
+	_underwater = is_underwater(camera, world);
+	if (_underwater)
+	{
+		/* Under water the world fades into the water's own colour within a
+		 * few blocks, and the sky seen through the surface matches it. */
+		_fog = GpuAtmosphere::underwater_fog(_atmosphere);
+		for (int channel = 0; channel < 3; ++channel)
+		{
+			_atmosphere.zenith_color[channel] = _fog.color[channel] * 1.6f;
+			_atmosphere.horizon_color[channel] = _fog.color[channel];
+		}
+	}
 	glUniform3fv(_u_fog_color, 1, _fog.color);
 	glUniform3fv(_u_sun_dir, 1, _atmosphere.sun_direction);
 	glUniform1f(_u_daylight, _atmosphere.daylight);
@@ -623,7 +645,12 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 		std::fprintf(stderr, "Analytics: GPU water scope start failed (%d)\n",
 			analytics_error);
 	prepare_water_pass(camera, far_z);
+	/* The surface must also be visible from below. */
+	if (_underwater)
+		glDisable(GL_CULL_FACE);
 	_batch.flush_water(0, _u_mvp, _u_chunk_offset, mvp, camera, _atlas);
+	if (_underwater)
+		glEnable(GL_CULL_FACE);
 #if defined(DEBUG)
 	if (!startup_render_reported)
 		std::fprintf(stderr, "[Startup] GPU world: after water flush\n");

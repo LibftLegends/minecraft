@@ -132,3 +132,16 @@ void GpuAtmosphere::face_normal(float out[3], int face)
 	for (int axis = 0; axis < 3; ++axis)
 		out[axis] = normals[index][axis];
 }
+
+FogParameters GpuAtmosphere::underwater_fog(const AtmosphereState &state)
+{
+	FogParameters fog;
+	const float brightness = 0.18f + 0.82f * state.daylight;
+
+	fog.color[0] = 0.04f * brightness;
+	fog.color[1] = 0.22f * brightness;
+	fog.color[2] = 0.36f * brightness;
+	fog.start = 0.0f;
+	fog.end = 30.0f;
+	return (fog);
+}
