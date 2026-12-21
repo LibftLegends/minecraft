@@ -28,6 +28,7 @@ class ApplicationOptions
 	bool validate_hostile_mobs_mode;
 	bool validate_clouds_mode;
 	bool validate_sky_mode;
+	bool validate_player_movement_mode;
 	bool validate_voxel_configuration_mode;
 	bool validate_world_revision_mode;
 	bool validate_item_catalog_mode;

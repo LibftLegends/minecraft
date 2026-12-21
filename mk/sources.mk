@@ -68,6 +68,7 @@ SRC = \
     src/validators/HostileMobValidator.cpp \
     src/validators/CloudValidator.cpp \
     src/validators/SkyValidator.cpp \
+    src/validators/PlayerMovementValidator.cpp \
     src/validators/TerrainConfigValidator.cpp \
     src/validators/WorldRevisionValidator.cpp \
     src/validators/ItemCatalogValidator.cpp \

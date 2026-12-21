@@ -86,6 +86,11 @@ int ApplicationValidator::validate_sky()
 	return (SkyValidator().validate());
 }
 
+int ApplicationValidator::validate_player_movement()
+{
+	return (PlayerMovementValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -250,6 +255,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] sky failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] player-movement: begin\n");
+	error_code = ApplicationValidator::validate_player_movement();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] player-movement failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");

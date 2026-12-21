@@ -7,13 +7,14 @@ const double Camera::PITCH_LIMIT = 1.5533430342749532;
 const double Camera::INV_SQRT_2 = 0.7071067811865475;
 
 Camera::Camera() : x(0.0), y(0.0), z(0.0), yaw(0.0), pitch(0.0), speed(0.0),
-	vertical_velocity(0.0), on_ground(false)
+	vertical_velocity(0.0), on_ground(false), flying(false)
 {
 	this->initialize();
 }
 
 Camera::Camera(const Camera &other) : x(0.0), y(0.0), z(0.0), yaw(0.0),
-	pitch(0.0), speed(0.0), vertical_velocity(0.0), on_ground(false)
+	pitch(0.0), speed(0.0), vertical_velocity(0.0), on_ground(false),
+	flying(false)
 {
 	*this = other;
 }
@@ -34,6 +35,7 @@ Camera &Camera::operator=(const Camera &other)
 		this->speed = other.speed;
 		this->vertical_velocity = other.vertical_velocity;
 		this->on_ground = other.on_ground;
+		this->flying = other.flying;
 	}
 	return (*this);
 }
@@ -66,6 +68,7 @@ void Camera::initialize()
 	this->speed = WALK_SPEED;
 	this->vertical_velocity = 0.0;
 	this->on_ground = false;
+	this->flying = false;
 }
 
 #ifdef DEBUG

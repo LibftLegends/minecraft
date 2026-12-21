@@ -82,7 +82,7 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 |---|---|---|
 | WASD, jump, mouse look | Done | |
 | Walk about 1 cube/s, sprint about 2 cubes/s | **Done** | `Camera::WALK_SPEED` is 1.0 block/s (it was 4.0). Sprint is 2x, started by double-tapping forward (`SprintTracker`, 0.35 s window, lasts until forward is released) since the Libft controls have no sprint key. Water still halves it. `--validate-camera-speed` checks 1, 2 and 20 blocks/s through `Camera::update`, that `PlayerMovement::effective_speed` agrees, and the double-tap rules. Hostile mobs now outrun a walking player (zombie 1.6) but not a sprinting one (2.0). |
-| Toggleable fly mode (x20 speed) | **Missing** | No fly flag found. The x20 boost is not a toggle. |
+| Toggleable fly mode (x20 speed) | **Done** | The `B` key (the old boost toggle) now switches `Camera::flying`. Flying has no gravity, moves 20 blocks/s along the view direction (looking down dives, looking up climbs, strafing ignores pitch), Space climbs straight up, and solid blocks still stop the player. Leaving fly mode zeroes the vertical speed so the player simply falls. `--validate-player-movement` drives the real controller on generated terrain for hover, level speed, strafe, climb, 45 degree dive, up and down by back-pedalling, no falling into the ground, and falling after fly mode ends. |
 | Gravity and block collisions | Done | `PlayerMovement`, `src/physics/`. |
 | Swim and dive | Partial | Water acceleration exists. Diving and slowed underwater movement are not confirmed. |
 

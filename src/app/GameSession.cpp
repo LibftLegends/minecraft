@@ -11342,7 +11342,11 @@ GameSession::Action GameSession::handle_navigation()
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE)
 		return (Action::OPEN_SETTINGS);
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BOOST) == FT_TRUE)
+	{
 		boost_enabled_ = !boost_enabled_;
+		/* Do not carry a flying climb or dive into a fall. */
+		camera_.vertical_velocity = 0.0;
+	}
 	return (Action::CONTINUE);
 }
 
@@ -12373,6 +12377,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 void GameSession::update_camera_movement(double delta_seconds)
 {
 	CameraInput input = InputReader::read_camera_input(this->boost_enabled_);
+	/* The boost key toggles fly mode. */
+	this->camera_.flying = this->boost_enabled_;
 	input.sprint = this->sprint_tracker_.update(input.forward_pressed,
 			input.move_forward, delta_seconds);
 	const int32_t scope_error = RuntimeAnalytics::begin_scope(

@@ -22,6 +22,8 @@ class Camera
 	double speed;
 	double vertical_velocity;
 	bool on_ground;
+	/* Fly mode: no gravity, and movement follows where the camera looks. */
+	bool flying;
 
 	Camera();
 	Camera(const Camera &other);

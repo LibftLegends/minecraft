@@ -178,7 +178,7 @@ double PlayerMovement::effective_speed(const Camera &camera,
 	double	speed;
 
 	speed = camera.speed * speed_scale;
-	if (input.speed_boost == true)
+	if (camera.flying == true || input.speed_boost == true)
 		speed = speed * Camera::FLY_MULTIPLIER;
 	else if (input.sprint == true)
 		speed = speed * Camera::SPRINT_MULTIPLIER;
@@ -201,6 +201,10 @@ PlayerMovement::MovementDelta PlayerMovement::camera_horizontal_delta(
 	if (delta_seconds <= 0.0)
 		return (delta);
 	direction = local_direction_from_input(input);
+	/* Flying along the view: looking up or down turns part of "forward" into
+	 * vertical motion (see fly_vertical_velocity). */
+	if (camera.flying == true)
+		direction.z = direction.z * std::cos(camera.pitch);
 	speed = effective_speed(camera, input, speed_scale);
 	distance = speed * delta_seconds;
 	yaw_cos = std::cos(camera.yaw);
@@ -260,7 +264,7 @@ void PlayerMovement::update_player_horizontal_motion(Camera *camera,
 	if (camera == nullptr || delta_seconds <= 0.0)
 		return ;
 	camera->update_orientation(input, delta_seconds);
-	in_water = player_in_water(*camera, world);
+	in_water = !camera->flying && player_in_water(*camera, world);
 	delta = camera_horizontal_delta(*camera, input, delta_seconds,
 			in_water ? 0.5 : 1.0);
 	can_step = in_water && !input.speed_boost;
@@ -336,6 +340,26 @@ void PlayerMovement::apply_vertical_motion(Camera *camera, const World &world,
 	camera->vertical_velocity = 0.0;
 }
 
+double PlayerMovement::fly_vertical_velocity(const Camera &camera,
+	const CameraInput &input)
+{
+	double	forward;
+	double	velocity;
+	double	fly_speed;
+
+	forward = 0.0;
+	if (input.move_forward == true)
+		forward = forward + 1.0;
+	if (input.move_backward == true)
+		forward = forward - 1.0;
+	fly_speed = effective_speed(camera, input, 1.0);
+	/* Forward and back follow the view; jump climbs straight up. */
+	velocity = std::sin(camera.pitch) * forward * fly_speed;
+	if (input.jump_held == true)
+		velocity = velocity + fly_speed;
+	return (velocity);
+}
+
 void PlayerMovement::update_player_vertical_motion(Camera *camera,
 	const CameraInput &input, const World &world, double delta_seconds)
 {
@@ -343,6 +367,13 @@ void PlayerMovement::update_player_vertical_motion(Camera *camera,
 
 	if (camera == nullptr || delta_seconds <= 0.0)
 		return ;
+	if (camera->flying == true)
+	{
+		camera->vertical_velocity = fly_vertical_velocity(*camera, input);
+		apply_vertical_motion(camera, world, delta_seconds, false);
+		camera->on_ground = false;
+		return ;
+	}
 	in_water = player_in_water(*camera, world);
 	if (player_on_ladder(*camera, world))
 	{
