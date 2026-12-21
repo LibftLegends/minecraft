@@ -18,6 +18,8 @@ namespace
 		double tilt_cos;
 		double tilt_sin;
 		double scale;
+		/* Dead spiders flip onto their backs instead of falling over. */
+		bool flipped;
 		double base_x;
 		double base_y;
 		double base_z;
@@ -82,10 +84,13 @@ namespace
 		const Transform &transform, Point p, Colour colour, float shade)
 	{
 		/* Fall over backwards when dead, then turn to face the heading. */
-		const double tilted_y = p.y * transform.tilt_cos - p.z * transform.tilt_sin;
-		const double tilted_z = p.y * transform.tilt_sin + p.z * transform.tilt_cos;
-		const double turned_x = p.x * transform.yaw_cos + tilted_z * transform.yaw_sin;
-		const double turned_z = -p.x * transform.yaw_sin + tilted_z * transform.yaw_cos;
+		const double mirrored_x = transform.flipped ? -p.x : p.x;
+		const double tilted_y = transform.flipped ? 0.8 - p.y
+			: p.y * transform.tilt_cos - p.z * transform.tilt_sin;
+		const double tilted_z = transform.flipped ? p.z
+			: p.y * transform.tilt_sin + p.z * transform.tilt_cos;
+		const double turned_x = mirrored_x * transform.yaw_cos + tilted_z * transform.yaw_sin;
+		const double turned_z = -mirrored_x * transform.yaw_sin + tilted_z * transform.yaw_cos;
 		EntityModelVertex vertex;
 		const float flash = transform.flash;
 		const float light = transform.brightness * shade;
@@ -213,6 +218,44 @@ namespace
 		emit_box(out, transform, make_part(0.0, 1.66, 0.255, 0.09, 0.025, 0.012, eye));
 	}
 
+	/* A player: arms swing against the legs while walking, hang still when
+	 * idle (with a slow breathing sway), and the right arm chops while the
+	 * player attacks. */
+	static void build_player(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state, double time_seconds)
+	{
+		const Colour skin = {0.88f, 0.69f, 0.55f};
+		const Colour hair = {0.28f, 0.18f, 0.10f};
+		const Colour shirt = {0.12f, 0.52f, 0.68f};
+		const Colour trousers = {0.22f, 0.25f, 0.58f};
+		const Colour shoes = {0.18f, 0.18f, 0.20f};
+		const Colour eye = {0.10f, 0.12f, 0.35f};
+		const double swing = walk_swing(state, time_seconds);
+		const bool attacking = state.action_state
+			== static_cast<uint32_t>(EntityState::ActionState::ATTACKING);
+		const bool moving = std::hypot(state.velocity_x, state.velocity_z) > 0.05;
+		/* Breathing sway only while standing still. */
+		const double sway = moving ? 0.0
+			: std::sin(time_seconds * 1.6 + static_cast<double>(state.id)) * 0.03;
+		double right_arm = -swing * 1.1 + sway;
+		const double left_arm = swing * 1.1 - sway;
+
+		if (attacking)
+			right_arm = -1.2 + std::sin(time_seconds * 14.0) * 0.8;
+		emit_box(out, transform, limb(-0.125, 0.75, 0.0, 0.125, 0.75, 0.125, swing, trousers));
+		emit_box(out, transform, limb(0.125, 0.75, 0.0, 0.125, 0.75, 0.125, -swing, trousers));
+		emit_box(out, transform, limb(-0.125, 0.15, 0.0, 0.13, 0.15, 0.14, swing, shoes));
+		emit_box(out, transform, limb(0.125, 0.15, 0.0, 0.13, 0.15, 0.14, -swing, shoes));
+		emit_box(out, transform, make_part(0.0, 1.125, 0.0, 0.25, 0.375, 0.125, shirt));
+		emit_box(out, transform, limb(-0.375, 1.5, 0.0, 0.125, 0.75, 0.125, left_arm, skin));
+		emit_box(out, transform, limb(0.375, 1.5, 0.0, 0.125, 0.75, 0.125, right_arm, skin));
+		emit_box(out, transform, make_part(0.0, 1.75, 0.0, 0.25, 0.25, 0.25, skin));
+		emit_box(out, transform, make_part(0.0, 1.97, 0.0, 0.27, 0.06, 0.27, hair));
+		emit_box(out, transform, make_part(0.0, 1.86, -0.2, 0.27, 0.14, 0.07, hair));
+		emit_box(out, transform, make_part(-0.125, 1.78, 0.255, 0.05, 0.04, 0.012, eye));
+		emit_box(out, transform, make_part(0.125, 1.78, 0.255, 0.05, 0.04, 0.012, eye));
+	}
+
 	static void build_creeper(std::vector<EntityModelVertex> &out,
 		const Transform &transform, const EntityState &state, double time_seconds)
 	{
@@ -278,8 +321,8 @@ namespace
 
 			left.pivot = {-0.15, 0.45, along};
 			right.pivot = {0.15, 0.45, along};
-			left.swing_z = 0.55;
-			right.swing_z = -0.55;
+			left.swing_z = 0.42;
+			right.swing_z = -0.42;
 			left.swing_y = phase;
 			right.swing_y = -phase;
 			emit_box(out, transform, left);
@@ -293,7 +336,8 @@ bool EntityModel::is_modelled(uint32_t type) noexcept
 	return (type == static_cast<uint32_t>(EntityState::Kind::ZOMBIE)
 		|| type == static_cast<uint32_t>(EntityState::Kind::CREEPER)
 		|| type == static_cast<uint32_t>(EntityState::Kind::SKELETON)
-		|| type == static_cast<uint32_t>(EntityState::Kind::SPIDER));
+		|| type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
+		|| type == static_cast<uint32_t>(EntityState::Kind::PLAYER));
 }
 
 void EntityModel::build(std::vector<EntityModelVertex> &out,
@@ -312,8 +356,9 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 		return ;
 	transform.yaw_cos = std::cos(state.orientation_yaw);
 	transform.yaw_sin = std::sin(state.orientation_yaw);
-	transform.tilt_cos = dead ? 0.0 : 1.0;
-	transform.tilt_sin = dead ? -1.0 : 0.0;
+	transform.flipped = dead && state.type == static_cast<uint32_t>(EntityState::Kind::SPIDER);
+	transform.tilt_cos = (dead && !transform.flipped) ? 0.0 : 1.0;
+	transform.tilt_sin = (dead && !transform.flipped) ? -1.0 : 0.0;
 	/* The model is 2 blocks tall; the collision box is 1.8 for most mobs. */
 	transform.scale = state.type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
 		? 1.0 : 0.9;
@@ -340,6 +385,9 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 			break ;
 		case static_cast<uint32_t>(EntityState::Kind::SKELETON):
 			build_skeleton(out, transform, state, time_seconds);
+			break ;
+		case static_cast<uint32_t>(EntityState::Kind::PLAYER):
+			build_player(out, transform, state, time_seconds);
 			break ;
 		default:
 			build_spider(out, transform, state, time_seconds);

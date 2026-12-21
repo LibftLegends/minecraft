@@ -101,7 +101,7 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 | Protocol and replication code | Done (library only) | `src/network/` has 74 files: join/leave, chunk sync, edit broadcast, entity updates, chat, ping, repair, light deltas. It uses Libft Networking `message_transport`. |
 | Actually usable in the game | **Not wired** | `WorldReplicationTransportPump` and the server and client classes are instantiated only by the validators. There's no `--host` or `--connect`, and no remote players are rendered. |
 | >= 4 concurrent players | **Not wired** | |
-| Players visible and animated | **Missing** | No player model, no walk or attack animation. |
+| Players visible and animated | Partial | A player model with walk and attack animation exists and is drawn for any PLAYER entity (see Animations). Remote players only show up once multiplayer is wired into the game and replicates players into the entity store; there is no name tag yet. |
 | Synced block edits | Partial | The protocol supports it. End-to-end is untested. |
 | Synced entities and monsters | Partial | `EntityUpdate` message exists. Monsters now exist locally in the entity store; multiplayer sync of them is unverified. |
 
@@ -114,8 +114,21 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 
 ### Animations
 
-- Basic walk and attack animations: **Missing**. The roadmap says there is no
-  rendered player model.
+- Basic walk and attack animations: **Done for models; first-person arm in the
+  next row.** `EntityModel` builds blocky models for the player, zombie,
+  creeper, skeleton and spider, drawn by `GpuEntityRenderer`. Legs (and a
+  player's or skeleton's arms) swing in a walk cycle locked to the walking
+  speed; a zombie holds its arms out and flails when it hits, a skeleton
+  raises its bow arms, a player chops with the right arm, a creeper swells and
+  flashes white while its fuse burns, the dead topple over (spiders flip onto
+  their backs), idle players breathe. Everything is camera-relative so it stays
+  exact far from the origin, and brightness follows the light level. The
+  player model is drawn for any PLAYER entity in the entity store (never the
+  camera's own body), so remote players appear and animate once multiplayer
+  fills the store. `--validate-animation` checks every kind's size and stance,
+  that idle holds still, the walk cycle repeats exactly, attacks differ from
+  idling, the dead lie down, brightness, turning and the creeper's swell and
+  flash. Previewed with a CPU rasteriser; not seen in game.
 
 ## 2. Bonus
 

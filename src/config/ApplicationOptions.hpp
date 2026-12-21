@@ -31,6 +31,7 @@ class ApplicationOptions
 	bool validate_player_movement_mode;
 	bool validate_audio_mode;
 	bool validate_interface_mode;
+	bool validate_animation_mode;
 	bool validate_voxel_configuration_mode;
 	bool validate_world_revision_mode;
 	bool validate_item_catalog_mode;

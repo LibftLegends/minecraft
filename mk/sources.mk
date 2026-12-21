@@ -72,6 +72,7 @@ SRC = \
     src/validators/PlayerMovementValidator.cpp \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
+    src/validators/AnimationValidator.cpp \
     src/audio/AudioMixer.cpp \
     src/audio/AudioSystem.cpp \
     src/audio/SoundBank.cpp \

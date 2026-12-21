@@ -103,6 +103,11 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 
 		if (!EntityModel::is_modelled(state.type))
 			continue ;
+		/* Never draw the camera's own body around the camera. */
+		if (state.type == static_cast<uint32_t>(EntityState::Kind::PLAYER)
+			&& std::hypot(state.position_x - camera.x, state.position_z - camera.z) < 0.8
+			&& std::fabs(state.position_y + 1.0 - camera.y) < 2.0)
+			continue ;
 		/* Sample light at the mob's chest so cave mobs are dim. */
 		if (world.light_level_at(static_cast<int32_t>(std::floor(state.position_x)),
 				static_cast<int32_t>(std::floor(state.position_y + 1.0)),
