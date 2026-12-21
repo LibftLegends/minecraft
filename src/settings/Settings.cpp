@@ -1,4 +1,5 @@
 #include "../../src/settings/Settings.hpp"
+#include "../../src/coordinates/WorldCoordinates.hpp"
 
 Settings::Settings(const Settings &other)
 {
@@ -33,7 +34,7 @@ Settings &Settings::instance()
 	return (s);
 }
 
-Settings::Settings() : fps_overlay_(true), render_distance_(160),
+Settings::Settings() : fps_overlay_(true), render_distance_(WorldCoordinates::REQUIRED_VISIBLE_DISTANCE),
 	layout_(FT_DUMB_KEYBOARD_LAYOUT_QWERTY)
 {
 }
@@ -50,7 +51,8 @@ void Settings::set_render_distance(int v)
 {
 	int	clamped;
 
-	clamped = std::max(14, std::min(160, v));
+	clamped = std::max(WorldCoordinates::MIN_RENDER_DISTANCE,
+			std::min(WorldCoordinates::MAX_RENDER_DISTANCE, v));
 	if (render_distance_ == clamped)
 		return ;
 	render_distance_ = clamped;

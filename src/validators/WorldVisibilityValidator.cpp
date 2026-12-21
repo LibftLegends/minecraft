@@ -529,7 +529,8 @@ bool WorldVisibilityValidator::validate_same_coordinate_slot_reuse(
 		return (false);
 	}
 	if (!wait_for_chunk_state(world,
-			camera.x + static_cast<double>(GAME_VOXEL_CHUNK_WIDTH * 13),
+			camera.x + static_cast<double>(GAME_VOXEL_CHUNK_WIDTH
+				* (WorldCoordinates::CACHE_CHUNK_RADIUS + 1)),
 			camera.z, 0, 0, false))
 	{
 		std::fprintf(stderr,

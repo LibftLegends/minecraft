@@ -1,4 +1,5 @@
 #include "../../src/menu/SettingsScene.hpp"
+#include "../../src/coordinates/WorldCoordinates.hpp"
 
 const int SettingsScene::Layout::TOG_X = MenuCanvas::W - 120;
 const int SettingsScene::Layout::TOG_Y = 110;
@@ -47,7 +48,8 @@ void SettingsScene::update(const MenuCanvas::MenuInput &in, MenuController &ctl)
 			/ static_cast<float>(Layout::SLIDER_W);
 		frac = frac < 0.0f ? 0.0f : (frac > 1.0f ? 1.0f : frac);
 		s.set_render_distance(14 + static_cast<int>(frac
-				* static_cast<float>(161 - 14)));
+				* static_cast<float>(WorldCoordinates::MAX_RENDER_DISTANCE
+					- WorldCoordinates::MIN_RENDER_DISTANCE + 1)));
 	}
 	if (ctl.canvas().was_clicked(Layout::Q_X, Layout::Q_Y, 110, 32, in))
 		s.set_keyboard_layout(FT_DUMB_KEYBOARD_LAYOUT_QWERTY);
@@ -74,10 +76,11 @@ void SettingsScene::render_render_distance(MenuCanvas &c,
 	const Settings &s) const
 {
 	int rd = s.render_distance();
-	float frac = static_cast<float>(rd - 14) / static_cast<float>(160 - 14);
+	float frac = static_cast<float>(rd - WorldCoordinates::MIN_RENDER_DISTANCE) / static_cast<float>(WorldCoordinates::MAX_RENDER_DISTANCE
+			- WorldCoordinates::MIN_RENDER_DISTANCE);
 	int fw = static_cast<int>(frac * static_cast<float>(Layout::SLIDER_W));
 	char rbuf[32];
-	std::snprintf(rbuf, sizeof(rbuf), "%d CHUNKS", rd);
+	std::snprintf(rbuf, sizeof(rbuf), "%d BLOCKS", rd);
 	c.draw_text(60, 150 + MenuCanvas::LINE_GAP, "RENDER DISTANCE", 2,
 		MenuCanvas::Colors::TEXT);
 	c.fill_rect(Layout::SLIDER_X, Layout::SLIDER_Y, Layout::SLIDER_W, 12,

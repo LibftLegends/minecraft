@@ -9,10 +9,14 @@
 class WorldCoordinates
 {
   public:
-	static const int STREAM_CHUNK_RADIUS;
-	static const int CACHE_CHUNK_RADIUS;
-	static const int CHUNK_RADIUS;
-	static constexpr int CHUNK_COUNT = ((12 * 2 + 1) * (12 * 2 + 1));
+	/* The chunk cache is a square of (2 * CACHE_CHUNK_RADIUS + 1) chunks per
+	 * side centred on the player. 17 chunks reach 272 blocks, which covers the
+	 * 260 block render distance the subject asks for. */
+	static constexpr int STREAM_CHUNK_RADIUS = 10;
+	static constexpr int CACHE_CHUNK_RADIUS = 17;
+	static constexpr int CHUNK_RADIUS = CACHE_CHUNK_RADIUS;
+	static constexpr int CHUNK_COUNT = ((CACHE_CHUNK_RADIUS * 2 + 1)
+			* (CACHE_CHUNK_RADIUS * 2 + 1));
 	/* The playable world is a square of +-WORLD_LIMIT_BLOCKS blocks around the
 	 * origin on X and Z: 10,000,000 blocks across, comfortably over the
 	 * 5,000,000 the subject asks for. Camera-relative rendering keeps float
@@ -20,8 +24,11 @@ class WorldCoordinates
 	 * invisible wall (see WorldCoordinates::clamp_to_world). */
 	static constexpr int32_t WORLD_LIMIT_BLOCKS = 5000000;
 	static constexpr int32_t WORLD_LIMIT_CHUNKS = WORLD_LIMIT_BLOCKS / 16;
-	static const int MIN_RENDER_DISTANCE;
-	static const int REQUIRED_VISIBLE_DISTANCE;
+	static constexpr int MIN_RENDER_DISTANCE = 14;
+	/* Default render distance, in blocks (the subject requires at least 260),
+	 * and the furthest the cache can serve. */
+	static constexpr int REQUIRED_VISIBLE_DISTANCE = 260;
+	static constexpr int MAX_RENDER_DISTANCE = CACHE_CHUNK_RADIUS * 16;
 
 	WorldCoordinates();
 	WorldCoordinates(const WorldCoordinates &other);

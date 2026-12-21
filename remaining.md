@@ -63,7 +63,7 @@ The shaders total about 200 lines.
 
 | Requirement | Status | Notes |
 |---|---|---|
-| Render distance >= 260 | **Missing** | The default in `Settings.cpp` is 160. |
+| Render distance >= 260 | **Done** | The chunk cache grew from radius 12 to 17 (35x35 = 1,225 slots, 272 blocks) and `CHUNK_COUNT` now derives from it. The default and the settings slider run 14 to 272 blocks (default 260). The adaptive strategy may still lower it when frames are slow. `visible-distance` streams and checks 260 blocks (797 chunks). Frame time at 260 is not yet measured on a real GPU. |
 | Directional lighting | Partial | Voxel sky and block light, plus fixed per-face shade constants. No sun direction. |
 | Shadows | **Missing** | `shadow.frag` is only a blob under entities. No shadow map. |
 | SSAO | **Missing** | Zero references. |
