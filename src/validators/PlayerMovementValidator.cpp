@@ -190,6 +190,134 @@ namespace
 			return (fail("the diving player never reached the ground"));
 		return (true);
 	}
+
+	/* A pool of water floating in the sky: swimming does not depend on the
+	 * terrain, and the generated world has no water near the spawn. */
+	static bool build_pool(World &world, int32_t centre_x, int32_t centre_z,
+		int32_t bottom_y, int32_t depth)
+	{
+		for (int32_t y = bottom_y; y < bottom_y + depth; ++y)
+			for (int32_t z = centre_z - 2; z <= centre_z + 2; ++z)
+				for (int32_t x = centre_x - 2; x <= centre_x + 2; ++x)
+				{
+					const WorldChunk *chunk = world.find_chunk(
+							WorldCoordinates::floor_divide(x, GAME_VOXEL_CHUNK_WIDTH),
+							WorldCoordinates::floor_divide(z, GAME_VOXEL_CHUNK_DEPTH));
+					int32_t result;
+
+					if (chunk == nullptr)
+						return (false);
+					result = world.replace_fluid_source_at(x, y, z,
+							GAME_VOXEL_AIR_BLOCK, VOXEL_GENERATOR_WATER_BLOCK,
+							chunk->voxel_revision);
+					if (result != FT_ERR_SUCCESS)
+					{
+						std::fprintf(stderr, "player-movement: water at (%d,%d,%d) = %d\n",
+							x, y, z, result);
+						return (false);
+					}
+				}
+		(void)world.update_around(static_cast<double>(centre_x),
+			static_cast<double>(centre_z), 0, 96);
+		return (true);
+	}
+
+	static bool check_swimming(World &world, const Camera &ground)
+	{
+		const int32_t centre_x = 0;
+		const int32_t centre_z = 0;
+		const int32_t bottom = static_cast<int32_t>(std::floor(ground.y)) + 40;
+		const int32_t depth = 10;
+		Camera camera;
+		CameraInput input = InputReader::empty_camera_input();
+		double start_x;
+		double start_y;
+		double start_z;
+		uint32_t block = 0U;
+
+		if (!build_pool(world, centre_x, centre_z, bottom, depth))
+			return (fail("the test pool could not be built"));
+		for (int attempt = 0; attempt < 200; ++attempt)
+		{
+			(void)world.update_around(0.5, 0.5, 0, 96);
+			if (world.block_id_at(centre_x, bottom + 4, centre_z, &block)
+				&& block == VOXEL_GENERATOR_WATER_BLOCK)
+				break ;
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		if (block != VOXEL_GENERATOR_WATER_BLOCK)
+			return (fail("the test pool is not water"));
+		camera = ground;
+		camera.x = static_cast<double>(centre_x) + 0.5;
+		camera.z = static_cast<double>(centre_z) + 0.5;
+		camera.y = static_cast<double>(bottom) + 6.0;
+		camera.vertical_velocity = 0.0;
+		camera.pitch = 0.0;
+		if (!PlayerMovement::head_in_water(camera, world))
+			return (fail("the swimmer's head should be under water"));
+		/* No input: a slow sink, not a drop. */
+		start_y = camera.y;
+		run(&camera, world, input, 2.0);
+		if (camera.y > start_y - 0.4 || camera.y < start_y - 1.3)
+			return (fail("an idle swimmer should sink slowly"));
+		/* Swimming forward is half the walking speed. */
+		camera.y = static_cast<double>(bottom) + 6.0;
+		camera.vertical_velocity = 0.0;
+		camera.z = static_cast<double>(centre_z) - 1.0;
+		input.move_forward = true;
+		start_z = camera.z;
+		start_x = camera.x;
+		run(&camera, world, input, 1.0);
+		if (!near(std::hypot(camera.x - start_x, camera.z - start_z), 0.5, 0.1))
+			return (fail("swimming is not half the walking speed"));
+		/* Dive: looking down while swimming forward goes down. */
+		camera.x = static_cast<double>(centre_x) + 0.5;
+		camera.z = static_cast<double>(centre_z) - 1.0;
+		camera.y = static_cast<double>(bottom) + 8.0;
+		camera.vertical_velocity = 0.0;
+		camera.pitch = -0.9;
+		start_y = camera.y;
+		run(&camera, world, input, 2.0);
+		if (start_y - camera.y < 1.5 || start_y - camera.y > 2.5)
+			return (fail("looking down and swimming forward does not dive"));
+		/* Surface: looking up while swimming forward rises. */
+		camera.x = static_cast<double>(centre_x) + 0.5;
+		camera.z = static_cast<double>(centre_z) - 1.0;
+		camera.y = static_cast<double>(bottom) + 3.0;
+		camera.vertical_velocity = 0.0;
+		camera.pitch = 0.9;
+		start_y = camera.y;
+		run(&camera, world, input, 2.0);
+		if (camera.y - start_y < 1.5 || camera.y - start_y > 2.7)
+			return (fail("looking up and swimming forward does not rise"));
+		/* Jump swims straight up. */
+		input = InputReader::empty_camera_input();
+		input.jump_held = true;
+		camera.x = static_cast<double>(centre_x) + 0.5;
+		camera.z = static_cast<double>(centre_z) + 0.5;
+		camera.y = static_cast<double>(bottom) + 2.0;
+		camera.vertical_velocity = 0.0;
+		camera.pitch = 0.0;
+		start_y = camera.y;
+		run(&camera, world, input, 2.0);
+		if (camera.y - start_y < 1.8 || camera.y - start_y > 2.8)
+			return (fail("jump does not swim up at about 1.2 blocks per second"));
+		/* Water slows sprinting too, and never lets the swimmer outrun a
+		 * walker on land. */
+		input = InputReader::empty_camera_input();
+		input.move_forward = true;
+		input.sprint = true;
+		camera.x = static_cast<double>(centre_x) + 0.5;
+		camera.z = static_cast<double>(centre_z) - 1.5;
+		camera.y = static_cast<double>(bottom) + 6.0;
+		camera.vertical_velocity = 0.0;
+		camera.pitch = 0.0;
+		start_z = camera.z;
+		run(&camera, world, input, 1.0);
+		if (camera.z - start_z > 1.1)
+			return (fail("a swimmer outruns a walker on land"));
+		return (true);
+	}
 }
 
 int PlayerMovementValidator::validate() const
@@ -208,11 +336,11 @@ int PlayerMovementValidator::validate() const
 		ground.x = 0.5;
 		ground.z = 0.5;
 		PlayerController::spawn_player_on_ground(&ground, *world);
-		ok = check_flying(*world, ground);
+		ok = check_flying(*world, ground) && check_swimming(*world, ground);
 	}
 	world->destroy();
 	if (!ok)
 		return (1);
-	std::printf("player-movement: ok flying\n");
+	std::printf("player-movement: ok flying, swimming, diving\n");
 	return (0);
 }

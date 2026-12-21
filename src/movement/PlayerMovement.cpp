@@ -187,7 +187,7 @@ double PlayerMovement::effective_speed(const Camera &camera,
 
 PlayerMovement::MovementDelta PlayerMovement::camera_horizontal_delta(
 	const Camera &camera, const CameraInput &input, double delta_seconds,
-	double speed_scale)
+	double speed_scale, bool follow_pitch)
 {
 	LocalDirection	direction;
 	MovementDelta	delta;
@@ -203,7 +203,7 @@ PlayerMovement::MovementDelta PlayerMovement::camera_horizontal_delta(
 	direction = local_direction_from_input(input);
 	/* Flying along the view: looking up or down turns part of "forward" into
 	 * vertical motion (see fly_vertical_velocity). */
-	if (camera.flying == true)
+	if (follow_pitch == true)
 		direction.z = direction.z * std::cos(camera.pitch);
 	speed = effective_speed(camera, input, speed_scale);
 	distance = speed * delta_seconds;
@@ -265,8 +265,10 @@ void PlayerMovement::update_player_horizontal_motion(Camera *camera,
 		return ;
 	camera->update_orientation(input, delta_seconds);
 	in_water = !camera->flying && player_in_water(*camera, world);
+	/* Swimming under the surface, like flying, goes where the view points. */
 	delta = camera_horizontal_delta(*camera, input, delta_seconds,
-			in_water ? 0.5 : 1.0);
+			in_water ? SWIM_SPEED_SCALE : 1.0,
+			camera->flying || (in_water && head_in_water(*camera, world)));
 	can_step = in_water && !input.speed_boost;
 	stepped = false;
 	if (can_step == true)
@@ -281,24 +283,54 @@ void PlayerMovement::update_player_horizontal_motion(Camera *camera,
 		PlayerCollision::move_player_axis(camera, world, 2, delta.z);
 }
 
-void PlayerMovement::update_water_velocity(Camera *camera,
-	const CameraInput &input, double delta_seconds)
+bool PlayerMovement::head_in_water(const Camera &camera, const World &world)
 {
-	const double	water_gravity = 3.0;
-	const double	water_drag = 4.0;
-	const double	water_swim = 6.0;
-	double			accel;
+	uint32_t	blk;
 
-	accel = -water_gravity;
+	blk = 0U;
+	return (world.block_id_at(static_cast<int32_t>(std::floor(camera.x)),
+			static_cast<int32_t>(std::floor(camera.y)),
+			static_cast<int32_t>(std::floor(camera.z)), &blk)
+		&& blk == VOXEL_GENERATOR_WATER_BLOCK);
+}
+
+double PlayerMovement::swim_target_velocity(const Camera &camera,
+	const CameraInput &input, bool head_submerged)
+{
+	double	forward;
+	double	target;
+
+	forward = 0.0;
+	if (input.move_forward == true)
+		forward = forward + 1.0;
+	if (input.move_backward == true)
+		forward = forward - 1.0;
+	/* Jump swims up; otherwise a swimmer going forward or back dives or
+	 * surfaces along the view; a motionless one sinks slowly. */
 	if (input.jump_held == true)
-		accel = accel + water_swim;
-	accel = accel - (water_drag * camera->vertical_velocity);
-	camera->vertical_velocity = camera->vertical_velocity + (accel
-			* delta_seconds);
-	if (camera->vertical_velocity > 2.0)
-		camera->vertical_velocity = 2.0;
-	if (camera->vertical_velocity < -2.0)
-		camera->vertical_velocity = -2.0;
+		target = SWIM_VERTICAL_SPEED;
+	else if (head_submerged == true && forward != 0.0)
+		target = std::sin(camera.pitch) * forward * SWIM_VERTICAL_SPEED;
+	else
+		target = -SWIM_SINK_SPEED;
+	return (target);
+}
+
+void PlayerMovement::update_water_velocity(Camera *camera,
+	const CameraInput &input, double delta_seconds, bool head_submerged)
+{
+	const double	response = 5.0;
+	double			target;
+	double			blend;
+
+	/* Water is thick: vertical speed eases towards where the swimmer is
+	 * heading instead of accelerating freely. */
+	target = swim_target_velocity(*camera, input, head_submerged);
+	blend = response * delta_seconds;
+	if (blend > 1.0)
+		blend = 1.0;
+	camera->vertical_velocity = camera->vertical_velocity
+		+ (target - camera->vertical_velocity) * blend;
 	camera->on_ground = false;
 }
 
@@ -382,7 +414,8 @@ void PlayerMovement::update_player_vertical_motion(Camera *camera,
 		camera->on_ground = false;
 	}
 	else if (in_water == true)
-		update_water_velocity(camera, input, delta_seconds);
+		update_water_velocity(camera, input, delta_seconds,
+			head_in_water(*camera, world));
 	else
 		update_air_velocity(camera, input, delta_seconds);
 	apply_vertical_motion(camera, world, delta_seconds, in_water);
