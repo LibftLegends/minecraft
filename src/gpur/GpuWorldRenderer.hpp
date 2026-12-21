@@ -53,6 +53,15 @@ class GpuWorldRenderer
 	GpuSceneDepth _scene_depth;
 	GpuShadowMap _shadow_map;
 	ft_gpu_shader _shadow_map_shader;
+	ft_gpu_shader _ssao_shader;
+	GLint _u_ssao_depth = -1;
+	GLint _u_ssao_viewport = -1;
+	GLint _u_ssao_near_far = -1;
+	GLint _u_ssao_tan_extent = -1;
+	GLint _u_ssao_radius = -1;
+	GLint _u_ssao_strength = -1;
+	GLint _u_ssao_fade = -1;
+	bool _ssao_enabled = true;
 	GLint _u_sm_mvp = -1;
 	GLint _u_sm_offset = -1;
 	GLint _u_shadow_map_sampler = -1;
@@ -135,6 +144,7 @@ class GpuWorldRenderer
 	void prepare_water_pass(const Camera &camera, float far_z);
 	void capture_debug_frame();
 	void render_shadow_map(const Camera &camera);
+	void draw_ssao(const Camera &camera, float far_z);
 	void draw_crosshair() const;
 	void draw_player_shadow(const Camera &camera, const World &world,
 		const float *mvp);

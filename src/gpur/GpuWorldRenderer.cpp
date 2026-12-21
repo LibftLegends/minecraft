@@ -69,6 +69,8 @@ bool GpuWorldRenderer::compile_shaders(const std::string &d)
 	const std::string shadow_frag = d + "shadow.frag.glsl";
 	const std::string shadow_map_vert = d + "shadowmap.vert.glsl";
 	const std::string shadow_map_frag = d + "shadowmap.frag.glsl";
+	const std::string ssao_vert = d + "sky.vert.glsl";
+	const std::string ssao_frag = d + "ssao.frag.glsl";
 	const std::string barrier_vert = d + "barrier.vert.glsl";
 	const std::string barrier_frag = d + "barrier.frag.glsl";
 	if (!compile_shader_from_file(_world_shader, world_vert.c_str(),
@@ -85,6 +87,9 @@ bool GpuWorldRenderer::compile_shaders(const std::string &d)
 		return (false);
 	if (!compile_shader_from_file(_shadow_map_shader, shadow_map_vert.c_str(),
 			shadow_map_frag.c_str()))
+		return (false);
+	if (!compile_shader_from_file(_ssao_shader, ssao_vert.c_str(),
+			ssao_frag.c_str()))
 		return (false);
 	if (!compile_shader_from_file(_barrier_shader, barrier_vert.c_str(),
 			barrier_frag.c_str()))
@@ -107,6 +112,13 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_shadow_matrix = _world_shader.uniform("u_shadow_matrix");
 	_u_shadow_params = _world_shader.uniform("u_shadow_params");
 	_u_sm_mvp = _shadow_map_shader.uniform("u_mvp");
+	_u_ssao_depth = _ssao_shader.uniform("u_scene_depth");
+	_u_ssao_viewport = _ssao_shader.uniform("u_viewport");
+	_u_ssao_near_far = _ssao_shader.uniform("u_near_far");
+	_u_ssao_tan_extent = _ssao_shader.uniform("u_tan_extent");
+	_u_ssao_radius = _ssao_shader.uniform("u_radius");
+	_u_ssao_strength = _ssao_shader.uniform("u_strength");
+	_u_ssao_fade = _ssao_shader.uniform("u_fade_range");
 	_u_sm_offset = _shadow_map_shader.uniform("u_chunk_offset");
 	_water_uniforms.scene_depth = _world_shader.uniform("u_scene_depth");
 	_water_uniforms.viewport = _world_shader.uniform("u_viewport");
@@ -218,6 +230,7 @@ void GpuWorldRenderer::destroy()
 	_scene_depth.destroy();
 	_shadow_map.destroy();
 	(void)_shadow_map_shader.destroy();
+	(void)_ssao_shader.destroy();
 	_clouds.destroy();
 	(void)_world_shader.destroy();
 	(void)_sky_shader.destroy();
@@ -341,6 +354,42 @@ void GpuWorldRenderer::render_shadow_map(const Camera &camera)
 	_shadow_map.bind_texture(2);
 }
 
+/* Darkens creases and corners: reads the depth of the opaque scene and
+ * multiplies the colour drawn so far by how open the sky above each point is.
+ * FT_VOX_SSAO=0 switches it off. */
+void GpuWorldRenderer::draw_ssao(const Camera &camera, float far_z)
+{
+	float right[3];
+	float up[3];
+	float forward[3];
+	float tan_extent[2];
+
+	if (!_ssao_enabled)
+		return ;
+	GpuMvpBuilder::view_basis(right, up, forward, tan_extent, camera, _width,
+		_height);
+	_ssao_shader.use();
+	glUniform1i(_u_ssao_depth, 1);
+	glUniform2f(_u_ssao_viewport, static_cast<float>(_width),
+		static_cast<float>(_height));
+	glUniform2f(_u_ssao_near_far, 0.08f, far_z);
+	glUniform2fv(_u_ssao_tan_extent, 1, tan_extent);
+	glUniform1f(_u_ssao_radius, 0.9f);
+	glUniform1f(_u_ssao_strength, 0.85f);
+	glUniform2f(_u_ssao_fade, 28.0f, 70.0f);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glEnable(GL_BLEND);
+	/* destination = destination * occlusion */
+	glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+	glBindVertexArray(_sky_vao);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glBindVertexArray(0);
+	glDisable(GL_BLEND);
+	glEnable(GL_CULL_FACE);
+	glEnable(GL_DEPTH_TEST);
+}
+
 void GpuWorldRenderer::prepare_water_pass(const Camera &camera, float far_z)
 {
 	const double seconds = std::chrono::duration<double>(
@@ -354,7 +403,6 @@ void GpuWorldRenderer::prepare_water_pass(const Camera &camera, float far_z)
 		wave_z += 64.0;
 	/* The water shades itself from how far away the scene behind it is, so
 	 * give it a copy of the depth buffer as the opaque geometry left it. */
-	_scene_depth.capture();
 	_scene_depth.bind(1);
 	/* The shadow and entity passes leave their own programs bound. */
 	_world_shader.use();
@@ -625,6 +673,11 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	_atmosphere = GpuAtmosphere::state_at(GpuAtmosphere::day_fraction_at(
 				std::chrono::duration<double>(std::chrono::steady_clock::now()
 					- _clock_start).count()));
+	{
+		const char *ssao_setting = std::getenv("FT_VOX_SSAO");
+
+		_ssao_enabled = !(ssao_setting != nullptr && ssao_setting[0] == '0');
+	}
 	_world_shader.use();
 	glUniform1i(_u_sky_darkening, _atmosphere.sky_darkening);
 	_fog = GpuAtmosphere::fog_for(_atmosphere, static_cast<double>(
@@ -697,6 +750,9 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU water scope start failed (%d)\n",
 			analytics_error);
+	_scene_depth.capture();
+	_scene_depth.bind(1);
+	draw_ssao(camera, far_z);
 	prepare_water_pass(camera, far_z);
 	/* The surface must also be visible from below. */
 	if (_underwater)

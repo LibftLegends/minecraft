@@ -106,6 +106,16 @@ void GpuMvpBuilder::multiply(float out[16], const float proj[16],
 		}
 }
 
+void GpuMvpBuilder::unproject(float out[3], float ndc_x, float ndc_y,
+	float depth, float near_z, float far_z, const float tan_extent[2])
+{
+	const float	z = linearize_depth(depth, near_z, far_z);
+
+	out[0] = ndc_x * tan_extent[0] * z;
+	out[1] = ndc_y * tan_extent[1] * z;
+	out[2] = z;
+}
+
 float GpuMvpBuilder::linearize_depth(float depth, float near_z, float far_z)
 {
 	const float	ndc = depth * 2.0f - 1.0f;

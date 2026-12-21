@@ -349,9 +349,55 @@ int SkyValidator::validate() const
 	}
 	if (check_shadow_map() != 0)
 		return (1);
+	/* The SSAO shader rebuilds view positions from depth: projecting a view
+	 * space point and unprojecting its depth must give the point back. */
+	{
+		const float near_z = 0.08f;
+		const float far_z = 324.0f;
+		const double points[5][3] = {{0.0, 0.0, 5.0}, {2.0, 1.0, 6.0},
+			{-8.0, 3.0, 20.0}, {30.0, -12.0, 80.0}, {-100.0, 50.0, 250.0}};
+		Camera camera;
+		float mvp[16];
+		float right[3];
+		float up[3];
+		float forward[3];
+		float tangents[2];
+
+		camera.x = 0.0;
+		camera.y = 0.0;
+		camera.z = 0.0;
+		camera.yaw = 0.0;
+		camera.pitch = 0.0;
+		GpuMvpBuilder::build(mvp, camera, 1920, 1080, near_z, far_z);
+		GpuMvpBuilder::view_basis(right, up, forward, tangents, camera, 1920, 1080);
+		for (int index = 0; index < 5; ++index)
+		{
+			const double *point = points[index];
+			const float clip_x = static_cast<float>(mvp[0] * point[0] + mvp[4] * point[1]
+					+ mvp[8] * point[2] + mvp[12]);
+			const float clip_y = static_cast<float>(mvp[1] * point[0] + mvp[5] * point[1]
+					+ mvp[9] * point[2] + mvp[13]);
+			const float clip_z = static_cast<float>(mvp[2] * point[0] + mvp[6] * point[1]
+					+ mvp[10] * point[2] + mvp[14]);
+			const float clip_w = static_cast<float>(mvp[3] * point[0] + mvp[7] * point[1]
+					+ mvp[11] * point[2] + mvp[15]);
+			float restored[3];
+
+			GpuMvpBuilder::unproject(restored, clip_x / clip_w, clip_y / clip_w,
+				(clip_z / clip_w) * 0.5f + 0.5f, near_z, far_z, tangents);
+			for (int axis = 0; axis < 3; ++axis)
+				if (std::fabs(static_cast<double>(restored[axis]) - point[axis])
+					> std::fabs(point[2]) * 0.01 + 1e-3)
+				{
+					std::fprintf(stderr, "sky: unproject axis %d gave %.3f, expected %.3f\n",
+						axis, static_cast<double>(restored[axis]), point[axis]);
+					return (1);
+				}
+		}
+	}
 	if (check_basis(0.0, 0.0) != 0 || check_basis(1.3, 0.4) != 0
 		|| check_basis(-2.0, -0.7) != 0 || check_basis(3.0, 1.2) != 0)
 		return (1);
-	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, underwater fog, shadow map, camera basis\n");
+	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, underwater fog, shadow map, depth unprojection, camera basis\n");
 	return (0);
 }

@@ -35,6 +35,11 @@ class GpuMvpBuilder
 	static void view_basis(float right[3], float up[3], float forward[3],
 		float tan_extent[2], const Camera &camera, int width, int height);
 
+	/* View-space position (x right, y up, z forward) of the pixel at
+	 * normalised device coordinates (ndc_x, ndc_y) whose window depth is
+	 * `depth`. Mirrors the SSAO shader. */
+	static void unproject(float out[3], float ndc_x, float ndc_y, float depth,
+		float near_z, float far_z, const float tan_extent[2]);
 	/* Distance along the view axis (view-space z) for a window-space depth
 	 * value in [0, 1] written by the projection built here. The inverse of
 	 * the depth the projection produces. */
