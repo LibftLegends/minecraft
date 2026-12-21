@@ -114,8 +114,7 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 
 ### Animations
 
-- Basic walk and attack animations: **Done for models; first-person arm in the
-  next row.** `EntityModel` builds blocky models for the player, zombie,
+- Basic walk and attack animations: **Done.** `EntityModel` builds blocky models for the player, zombie,
   creeper, skeleton and spider, drawn by `GpuEntityRenderer`. Legs (and a
   player's or skeleton's arms) swing in a walk cycle locked to the walking
   speed; a zombie holds its arms out and flails when it hits, a skeleton
@@ -128,7 +127,16 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
   fills the store. `--validate-animation` checks every kind's size and stance,
   that idle holds still, the walk cycle repeats exactly, attacks differ from
   idling, the dead lie down, brightness, turning and the creeper's swell and
-  flash. Previewed with a CPU rasteriser; not seen in game.
+  flash. The player's own arm is held in the lower right of the view
+  (`FirstPersonArm`): a sleeve and a hand that thrust forward and across towards
+  the middle for 0.32 s on every primary press, hit or miss (a press during a
+  swing is ignored), and bob with the stride while walking on the ground, fading
+  in and out with the walking speed. It is drawn last, after clearing the depth
+  buffer so it never sinks into a wall, lit by the light at the eye, and hidden
+  when the player is dead. The validator checks its placement, size, distance
+  from the near plane, the swing's height gain and timing, the return to rest,
+  the bob (none standing or falling) and that it follows the camera's axes.
+  Previewed with a CPU rasteriser; not seen in game.
 
 ## 2. Bonus
 

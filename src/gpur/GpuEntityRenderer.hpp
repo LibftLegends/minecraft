@@ -31,6 +31,9 @@ class GpuEntityRenderer
 	void destroy();
 	void render(const Camera &camera, const World &world, const float *mvp,
 		const FogParameters &fog);
+	/* Draws a model on top of the finished scene (the held arm): the depth
+	 * buffer is cleared first so it never disappears into a wall. */
+	void draw_on_top(const std::vector<EntityModelVertex> &vertices, const float *mvp);
 
   private:
 	ft_gpu_shader _shader;

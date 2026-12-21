@@ -147,3 +147,8 @@ GpuGeometryBatch::FrameStats GpuRenderer::frame_stats() const
 {
 	return (_world.frame_stats());
 }
+
+void GpuRenderer::set_arm_pose(const ArmPose &pose)
+{
+	_world.set_arm_pose(pose);
+}

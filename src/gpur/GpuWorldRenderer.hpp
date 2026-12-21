@@ -9,6 +9,7 @@
 # include "../../src/gpur/GlslLoader.hpp"
 # include "../../src/gpur/GpuAtmosphere.hpp"
 # include "../../src/gpur/GpuCloudRenderer.hpp"
+# include "../../src/entities/FirstPersonArm.hpp"
 # include "../../src/gpur/GpuEntityRenderer.hpp"
 # include "../../src/gpur/GpuGeometryBatch.hpp"
 # include "../../src/gpur/GpuMvpBuilder.hpp"
@@ -36,6 +37,8 @@ class GpuWorldRenderer
 	void render(const Camera &camera, const World &world);
 	size_t gpu_bytes() const;
 	GpuGeometryBatch::FrameStats frame_stats() const;
+	/* The pose of the arm held in view; call before render(). */
+	void set_arm_pose(const ArmPose &pose);
 	/* True when the camera's eye is inside a water block. */
 	static bool is_underwater(const Camera &camera, const World &world);
 	bool uploaded_identity_matches(int32_t slot, uint64_t revision,
@@ -125,6 +128,7 @@ class GpuWorldRenderer
 	SkyUniforms _sky_uniforms;
 	bool _debug_capture_done = false;
 	bool _underwater = false;
+	ArmPose _arm_pose = {false, 0.0f, 0.0f, 0.0f};
 	GLint _u_fog_color = -1;
 	GLint _u_sun_dir = -1;
 	GLint _u_daylight = -1;

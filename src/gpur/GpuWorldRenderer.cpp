@@ -774,6 +774,25 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	GpuAtmosphere::cloud_tint(cloud_tint, _atmosphere);
 	_clouds.render(camera, mvp, cloud_tint);
 	draw_revision_barriers(camera, world, mvp);
+	if (_arm_pose.visible)
+	{
+		std::vector<EntityModelVertex> arm;
+		float right[3];
+		float up[3];
+		float forward[3];
+		float tangents[2];
+		uint8_t light_level = 15U;
+		float brightness = 1.0f;
+
+		GpuMvpBuilder::view_basis(right, up, forward, tangents, camera, _width,
+			_height);
+		if (world.light_level_at(static_cast<int32_t>(std::floor(camera.x)),
+				static_cast<int32_t>(std::floor(camera.y)),
+				static_cast<int32_t>(std::floor(camera.z)), &light_level))
+			brightness = 0.3f + 0.7f * static_cast<float>(light_level) / 15.0f;
+		FirstPersonArm::build(arm, _arm_pose, right, up, forward, brightness);
+		_entities.draw_on_top(arm, mvp);
+	}
 	draw_crosshair();
 	capture_debug_frame();
 }
@@ -796,4 +815,9 @@ bool GpuWorldRenderer::uploaded_identity_matches(int32_t slot,
 GpuGeometryBatch::FrameStats GpuWorldRenderer::frame_stats() const
 {
 	return (this->_batch.frame_stats());
+}
+
+void GpuWorldRenderer::set_arm_pose(const ArmPose &pose)
+{
+	_arm_pose = pose;
 }

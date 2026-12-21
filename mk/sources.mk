@@ -158,6 +158,7 @@ SRC = \
 	src/entities/WorldAnimalSimulation.cpp \
 	src/entities/HostileMobSimulation.cpp \
 	src/entities/EntityModel.cpp \
+	src/entities/FirstPersonArm.cpp \
 	src/entities/WorldProjectileSimulation.cpp \
 	src/entities/WorldSpawnerStore.cpp \
     src/entities/WorldItemStore.cpp \

@@ -1,5 +1,6 @@
 #include "../../src/validators/AnimationValidator.hpp"
 #include "../../src/entities/EntityModel.hpp"
+#include "../../src/entities/FirstPersonArm.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -259,6 +260,127 @@ namespace
 			return (fail("a fusing creeper does not flash", EntityState::Kind::CREEPER));
 		return (0);
 	}
+
+	static std::vector<EntityModelVertex> build_arm(const ArmPose &pose,
+		const float right[3] = nullptr, const float up[3] = nullptr,
+		const float forward[3] = nullptr)
+	{
+		static const float default_right[3] = {1.0f, 0.0f, 0.0f};
+		static const float default_up[3] = {0.0f, 1.0f, 0.0f};
+		static const float default_forward[3] = {0.0f, 0.0f, 1.0f};
+		std::vector<EntityModelVertex> vertices;
+
+		FirstPersonArm::build(vertices, pose, right != nullptr ? right : default_right,
+			up != nullptr ? up : default_up,
+			forward != nullptr ? forward : default_forward, 1.0f);
+		return (vertices);
+	}
+
+	static int check_first_person_arm()
+	{
+		FirstPersonArm arm;
+		std::vector<EntityModelVertex> rest;
+		float low[3];
+		float high[3];
+		float tip_rest = -1e9f;
+		float tip_swing = -1e9f;
+		float closest = 1e9f;
+
+		rest = build_arm(arm.pose());
+		if (rest.empty() || rest.size() % 3U != 0U)
+			return (fail("the arm has no triangles", EntityState::Kind::PLAYER));
+		for (const EntityModelVertex &vertex : rest)
+		{
+			closest = std::min(closest, std::sqrt(vertex.position[0] * vertex.position[0]
+					+ vertex.position[1] * vertex.position[1]
+					+ vertex.position[2] * vertex.position[2]));
+			for (int axis = 0; axis < 3; ++axis)
+				if (!std::isfinite(vertex.position[axis]) || vertex.color[axis] < 0.0f
+					|| vertex.color[axis] > 1.0f)
+					return (fail("the arm has a bad vertex", EntityState::Kind::PLAYER));
+		}
+		/* At rest it is in front of the eyes, to the right and below. */
+		if (centroid(rest, 2) < 0.2f || centroid(rest, 0) < 0.15f || centroid(rest, 1) > -0.1f)
+			return (fail("the held arm is not in the lower right of the view",
+					EntityState::Kind::PLAYER));
+		if (closest < 0.15f)
+			return (fail("the arm reaches the near clip plane", EntityState::Kind::PLAYER));
+		extents(rest, low, high);
+		if (high[0] - low[0] > 0.6f || high[1] - low[1] > 0.6f || high[2] > 1.2f)
+			return (fail("the held arm is too big", EntityState::Kind::PLAYER));
+		for (const EntityModelVertex &vertex : rest)
+			tip_rest = std::max(tip_rest, vertex.position[1]);
+		/* A swing lifts the arm and brings it back to rest. */
+		arm.trigger_swing();
+		if (!arm.swinging())
+			return (fail("the swing did not start", EntityState::Kind::PLAYER));
+		arm.update(FirstPersonArm::SWING_SECONDS / 2.0, 0.0, true);
+		if (arm.pose().swing < 0.95f)
+			return (fail("the swing does not peak halfway", EntityState::Kind::PLAYER));
+		for (const EntityModelVertex &vertex : build_arm(arm.pose()))
+			tip_swing = std::max(tip_swing, vertex.position[1]);
+		if (tip_swing < tip_rest + 0.15f)
+			return (fail("the swing does not raise the arm", EntityState::Kind::PLAYER));
+		if (largest_motion(rest, build_arm(arm.pose())) < 0.2f)
+			return (fail("the swing barely moves the arm", EntityState::Kind::PLAYER));
+		/* Pressing again mid-swing does not restart it. */
+		arm.trigger_swing();
+		arm.update(FirstPersonArm::SWING_SECONDS / 2.0 + 0.01, 0.0, true);
+		if (arm.swinging() || arm.pose().swing > 0.01f)
+			return (fail("the swing does not finish on time", EntityState::Kind::PLAYER));
+		if (largest_motion(rest, build_arm(arm.pose())) > 0.001f)
+			return (fail("the arm does not return to rest after a swing", EntityState::Kind::PLAYER));
+		/* Walking bobs the arm, standing or falling does not. */
+		for (int step = 0; step < 90; ++step)
+			arm.update(1.0 / 60.0, 1.0, true);
+		{
+			const std::vector<EntityModelVertex> first = build_arm(arm.pose());
+			float most = 0.0f;
+
+			for (int step = 0; step < 120; ++step)
+			{
+				arm.update(1.0 / 60.0, 1.0, true);
+				most = std::max(most, largest_motion(first, build_arm(arm.pose())));
+			}
+			if (most < 0.015f || most > 0.15f)
+				return (fail("the walking bob is missing or too violent", EntityState::Kind::PLAYER));
+		}
+		for (int step = 0; step < 120; ++step)
+			arm.update(1.0 / 60.0, 0.0, true);
+		{
+			const std::vector<EntityModelVertex> still = build_arm(arm.pose());
+
+			for (int step = 0; step < 30; ++step)
+				arm.update(1.0 / 60.0, 0.0, true);
+			if (largest_motion(still, build_arm(arm.pose())) > 0.001f)
+				return (fail("the arm bobs while standing still", EntityState::Kind::PLAYER));
+		}
+		for (int step = 0; step < 120; ++step)
+			arm.update(1.0 / 60.0, 3.0, false);
+		if (arm.pose().bob_amount > 0.01f)
+			return (fail("the arm bobs in mid-air", EntityState::Kind::PLAYER));
+		/* The arm follows the camera: facing +X it sits in front along +X,
+		 * on the right-hand side (-Z). */
+		{
+			const float right[3] = {0.0f, 0.0f, -1.0f};
+			const float up[3] = {0.0f, 1.0f, 0.0f};
+			const float forward[3] = {1.0f, 0.0f, 0.0f};
+			const std::vector<EntityModelVertex> turned = build_arm(arm.pose(), right, up, forward);
+
+			if (centroid(turned, 0) < 0.2f || centroid(turned, 2) > -0.15f)
+				return (fail("the arm does not follow the camera's direction",
+						EntityState::Kind::PLAYER));
+		}
+		/* Hidden when asked. */
+		{
+			ArmPose hidden = arm.pose();
+
+			hidden.visible = false;
+			if (!build_arm(hidden).empty())
+				return (fail("a hidden arm is drawn", EntityState::Kind::PLAYER));
+		}
+		return (0);
+	}
 }
 
 int AnimationValidator::validate() const
@@ -266,10 +388,10 @@ int AnimationValidator::validate() const
 	for (EntityState::Kind kind : KINDS)
 		if (check_model(kind) != 0)
 			return (1);
-	if (check_creeper_fuse() != 0)
+	if (check_creeper_fuse() != 0 || check_first_person_arm() != 0)
 		return (1);
 	if (EntityModel::is_modelled(static_cast<uint32_t>(EntityState::Kind::BOAT)))
 		return (fail("a boat should not use the character models", EntityState::Kind::BOAT));
-	std::printf("animation: ok models, walk cycle, attacks, death, creeper fuse\n");
+	std::printf("animation: ok models, walk cycle, attacks, death, creeper fuse, first-person arm\n");
 	return (0);
 }

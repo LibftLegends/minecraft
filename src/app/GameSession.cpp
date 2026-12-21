@@ -1839,6 +1839,7 @@ void GameSession::reset_session_state()
 	sprint_tracker_.reset();
 	player_roster_.reset("PLAYER");
 	player_list_visible_ = false;
+	arm_.reset();
 	audio_.stop_music();
 	music_biome_valid_ = false;
 	selected_block_id_ = VOXEL_GENERATOR_DIRT_BLOCK;
@@ -2580,6 +2581,7 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     sprint_tracker_.reset();
     player_roster_.reset("PLAYER");
     player_list_visible_ = false;
+    arm_.reset();
     audio_.stop_music();
     music_biome_valid_ = false;
     revision_preview_visible_ = false;
@@ -12268,6 +12270,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 			analytics_error);
 	if (primary_pressed)
 	{
+		/* Every primary press swings the arm, hit or miss. */
+		this->arm_.trigger_swing();
 		int32_t interaction_error = this->try_attack_aimed_entity();
 		if (interaction_error == FT_ERR_SUCCESS)
 			this->game_audio_.player_attack(this->camera_, true);
@@ -12427,6 +12431,9 @@ void GameSession::update_camera_movement(double delta_seconds)
 	this->sync_player_character_location();
 	this->game_audio_.update_player(this->camera_, this->world_, previous_x,
 		previous_z, delta_seconds, input.sprint);
+	this->arm_.update(delta_seconds, std::hypot(this->camera_.x - previous_x,
+			this->camera_.z - previous_z) / delta_seconds,
+		this->camera_.on_ground && !this->camera_.flying);
 	{
 		/* The listener's ears are the camera. */
 		ListenerState listener;
@@ -13584,6 +13591,15 @@ void GameSession::render(ApplicationWindow &window, VoxelRenderer &renderer,
             std::fprintf(stderr, "Analytics: game render scope end failed (%d)\n",
                 analytics_error);
         return;
+    }
+    if (renderer.get_gpu_renderer() != nullptr)
+    {
+        /* The arm held in view: hidden while the world is being edited out
+         * from under it or the player is dead. */
+        ArmPose arm_pose = arm_.pose();
+
+        arm_pose.visible = player_character_.get_hit_points() > 0;
+        renderer.get_gpu_renderer()->set_arm_pose(arm_pose);
     }
     const bool debug_enabled = with_overlay
         && (Settings::instance().fps_overlay() || player_list_visible_

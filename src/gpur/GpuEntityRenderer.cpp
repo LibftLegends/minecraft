@@ -140,3 +140,33 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 	glEnable(GL_CULL_FACE);
 	glBindVertexArray(0);
 }
+
+void GpuEntityRenderer::draw_on_top(const std::vector<EntityModelVertex> &vertices,
+	const float *mvp)
+{
+	const std::size_t bytes = vertices.size() * sizeof(EntityModelVertex);
+
+	if (_vao == 0 || vertices.empty())
+		return ;
+	_shader.use();
+	glUniformMatrix4fv(_u_mvp, 1, GL_FALSE, mvp);
+	/* No fog on something held in front of the eyes. */
+	glUniform3f(_u_fog_color, 0.0f, 0.0f, 0.0f);
+	glUniform2f(_u_fog_range, 1.0e9f, 2.0e9f);
+	glClear(GL_DEPTH_BUFFER_BIT);
+	glBindVertexArray(_vao);
+	glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+	if (bytes > _capacity_bytes)
+	{
+		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytes), vertices.data(),
+			GL_DYNAMIC_DRAW);
+		_capacity_bytes = bytes;
+	}
+	else
+		glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes),
+			vertices.data());
+	glDisable(GL_CULL_FACE);
+	glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+	glEnable(GL_CULL_FACE);
+	glBindVertexArray(0);
+}

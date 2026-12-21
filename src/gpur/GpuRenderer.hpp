@@ -32,6 +32,7 @@ class GpuRenderer
 	bool is_ready() const;
 	uint32_t gpu_mb_approx() const;
 	GpuGeometryBatch::FrameStats frame_stats() const;
+	void set_arm_pose(const ArmPose &pose);
 	bool uploaded_identity_matches(int32_t slot, uint64_t revision,
 		int32_t chunk_x, int32_t chunk_z, uint64_t voxel_revision) const;
 
