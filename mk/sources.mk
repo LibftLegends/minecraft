@@ -70,6 +70,7 @@ SRC = \
     src/validators/SkyValidator.cpp \
     src/validators/PlayerMovementValidator.cpp \
     src/validators/AudioValidator.cpp \
+    src/validators/InterfaceValidator.cpp \
     src/audio/AudioMixer.cpp \
     src/audio/AudioSystem.cpp \
     src/audio/SoundBank.cpp \
@@ -201,6 +202,7 @@ SRC = \
     src/gpur/GlslLoader.cpp \
     src/gpur/GpuWaterBatch.cpp \
     src/gpur/GpuGeometryBatch.cpp \
+    src/meshes/MeshStats.cpp \
     src/gpur/GpuOverlayRenderer.cpp \
     src/gpur/GpuSkyRenderer.cpp \
     src/gpur/GpuHudRenderer.cpp \

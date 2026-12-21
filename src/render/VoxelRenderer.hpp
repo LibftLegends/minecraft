@@ -34,12 +34,13 @@ class VoxelRenderer
 	int32_t initialize_gpu(int width, int height);
 	void resize_gpu(int width, int height);
 	GpuRenderer *get_gpu_renderer();
-
-  private:
+	/* Size in pixels of the statistics overlay. */
 	static const int OVERLAY_W;
 	static const int OVERLAY_H;
 
-	uint32_t _debug_overlay_buf[512 * 360] = {};
+  private:
+
+	uint32_t _debug_overlay_buf[512 * 440] = {};
 	ft_render_framebuffer _debug_overlay_fb;
 	uint64_t _overlay_frame;
 	bool _gpu_debug_overlay_valid;

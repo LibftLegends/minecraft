@@ -1,4 +1,5 @@
 #include "../../src/gpur/GpuChunkMesh.hpp"
+#include "../../src/meshes/MeshStats.hpp"
 
 GpuChunkMesh::GpuChunkMesh() : _solid_vao(0), _water_vao(0), _vbo(0),
 	_solid_ebo(0), _water_ebo(0), _uploaded_chunk_x(0), _uploaded_chunk_z(0),
@@ -131,6 +132,12 @@ void GpuChunkMesh::sync(const chunk_mesh &mesh, uint64_t revision,
 #endif
 	_solid_index_count = static_cast<int32_t>(mesh.solid_indices.size());
 	_water_index_count = static_cast<int32_t>(mesh.water_indices.size());
+	{
+		const MeshStats stats = mesh_stats_of(mesh);
+
+		_triangle_count = stats.triangles;
+		_cube_count = stats.cubes;
+	}
 }
 
 void GpuChunkMesh::draw_solid() const
@@ -175,6 +182,8 @@ void GpuChunkMesh::destroy()
 #endif
 	_solid_index_count = 0;
 	_water_index_count = 0;
+	_triangle_count = 0U;
+	_cube_count = 0U;
 	_gpu_bytes = 0U;
 }
 
@@ -187,6 +196,8 @@ void GpuChunkMesh::invalidate()
 	_has_uploaded_geometry = false;
 	_solid_index_count = 0;
 	_water_index_count = 0;
+	_triangle_count = 0U;
+	_cube_count = 0U;
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	_uploaded_min_y = 0;
 	_uploaded_max_y = 0;
@@ -281,4 +292,14 @@ int32_t GpuChunkMesh::uploaded_chunk_x() const
 int32_t GpuChunkMesh::uploaded_chunk_z() const
 {
 	return (_uploaded_chunk_z);
+}
+
+uint32_t GpuChunkMesh::triangle_count() const
+{
+	return (_triangle_count);
+}
+
+uint32_t GpuChunkMesh::cube_count() const
+{
+	return (_cube_count);
 }

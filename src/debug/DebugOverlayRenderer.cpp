@@ -77,10 +77,16 @@ void DebugOverlayRenderer::draw_overlay_world(ft_render_framebuffer &fb,
 	bname = d->selected_block_id < 16U
 		? BLOCK_NAMES[d->selected_block_id] : "UNKNOWN";
 	draw_line(fb, x, line, lh, "FOV  80 DEG", scale);
-	draw_line(fb, x, line, lh, "WORLD  16384 X 256 X 16384", scale);
+	draw_line(fb, x, line, lh, "WORLD  10000000 X 256 X 10000000", scale);
 	std::snprintf(text, sizeof(text), "VISIBLE CHUNKS  %d", d->visible_chunks);
 	draw_line(fb, x, line, lh, text, scale);
 	std::snprintf(text, sizeof(text), "LOADED CHUNKS  %d", d->loaded_chunks);
+	draw_line(fb, x, line, lh, text, scale);
+	std::snprintf(text, sizeof(text), "TRIANGLES  %llu",
+		static_cast<unsigned long long>(d->visible_triangles));
+	draw_line(fb, x, line, lh, text, scale);
+	std::snprintf(text, sizeof(text), "CUBES  %llu",
+		static_cast<unsigned long long>(d->visible_cubes));
 	draw_line(fb, x, line, lh, text, scale);
 	std::snprintf(text, sizeof(text), "RENDER DIST  %d  FLOOR 14",
 		d->render_distance);

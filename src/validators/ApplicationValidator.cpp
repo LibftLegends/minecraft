@@ -96,6 +96,11 @@ int ApplicationValidator::validate_audio()
 	return (AudioValidator().validate());
 }
 
+int ApplicationValidator::validate_interface()
+{
+	return (InterfaceValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -274,6 +279,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] audio failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] interface: begin\n");
+	error_code = ApplicationValidator::validate_interface();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] interface failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");

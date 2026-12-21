@@ -792,3 +792,8 @@ bool GpuWorldRenderer::uploaded_identity_matches(int32_t slot,
 	return (this->_batch.uploaded_identity_matches(slot, revision, chunk_x,
 		chunk_z, voxel_revision));
 }
+
+GpuGeometryBatch::FrameStats GpuWorldRenderer::frame_stats() const
+{
+	return (this->_batch.frame_stats());
+}

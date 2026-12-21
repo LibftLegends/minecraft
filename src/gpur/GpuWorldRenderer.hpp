@@ -35,6 +35,7 @@ class GpuWorldRenderer
 	void resize(int width, int height);
 	void render(const Camera &camera, const World &world);
 	size_t gpu_bytes() const;
+	GpuGeometryBatch::FrameStats frame_stats() const;
 	/* True when the camera's eye is inside a water block. */
 	static bool is_underwater(const Camera &camera, const World &world);
 	bool uploaded_identity_matches(int32_t slot, uint64_t revision,

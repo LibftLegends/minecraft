@@ -109,7 +109,7 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 
 | Requirement | Status | Notes |
 |---|---|---|
-| FPS, triangles, cubes and chunks, toggled | Partial | The FPS overlay exists in `DebugOverlayRenderer`. Confirm the triangle, cube and chunk counters and the toggle key. |
+| FPS, triangles, cubes and chunks, toggled | **Done** | The overlay shows FPS and frame time, visible and loaded chunks, triangles and cubes drawn, render distance, position, speed, biome, seed, RAM and VRAM. It is now toggled with the `M` key (Libft's `FT_DUMB_CONTROL_SETTINGS`, which the game did not use) as well as from the settings menu. Triangles and cubes come from what the GPU actually drew last frame: each uploaded mesh is analysed once (`mesh_stats_of`; cubes are counted by mapping the mesher's merged quads back to the blocks behind them), and the visible-chunk counter, which always read 0 on the GPU path, now works. The overlay buffer grew to fit the two new lines and the world-size line was corrected. `--validate-interface` checks 1 block = 1 cube and 12 triangles, a 4x4 slab = 16 cubes, a solid 3x3x3 = 26, a hollow shell = 98, water counted, an empty mesh = 0, and that every overlay line fits and the counters are drawn. Not seen on screen. |
 | Connected player list, toggled | **Missing** | |
 
 ### Animations

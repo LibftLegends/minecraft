@@ -851,12 +851,19 @@ void GpuGeometryBatch::flush_solid(GLuint, GLint u_mvp, GLint u_chunk_offset,
 	uint32_t draw_count = 0U;
 #endif
 
+	_frame_stats = {0U, 0U, 0U};
 	if (_visible_chunk_slots.empty())
 		return ;
 	glUniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
 	atlas.bind(0);
 	for (int32_t slot : _visible_chunk_slots)
 	{
+		if (_chunk_meshes[slot].has_uploaded_geometry())
+		{
+			_frame_stats.chunks += 1U;
+			_frame_stats.triangles += _chunk_meshes[slot].triangle_count();
+			_frame_stats.cubes += _chunk_meshes[slot].cube_count();
+		}
 		GpuMvpBuilder::relative_offset(chunk_offset,
 			static_cast<double>(_chunk_world_x[slot]), 0.0,
 			static_cast<double>(_chunk_world_z[slot]), camera);
@@ -951,4 +958,9 @@ void GpuGeometryBatch::flush_shadow_casters(GLint u_mvp, GLint u_chunk_offset,
 		mesh.draw_solid();
 	}
 	glBindVertexArray(0);
+}
+
+GpuGeometryBatch::FrameStats GpuGeometryBatch::frame_stats() const
+{
+	return (_frame_stats);
 }

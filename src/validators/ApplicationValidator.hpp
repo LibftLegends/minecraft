@@ -13,6 +13,7 @@
 # include "../../src/validators/SkyValidator.hpp"
 # include "../../src/validators/PlayerMovementValidator.hpp"
 # include "../../src/validators/AudioValidator.hpp"
+# include "../../src/validators/InterfaceValidator.hpp"
 # include "../../src/validators/TerrainConfigValidator.hpp"
 # include "../../src/validators/TerrainDeterminismValidator.hpp"
 # include "../../src/validators/WorldAsyncGenerationValidator.hpp"
@@ -50,6 +51,7 @@ class ApplicationValidator
 	static int validate_sky();
 	static int validate_player_movement();
 	static int validate_audio();
+	static int validate_interface();
 	static int validate_voxel_configuration();
 	static int validate_world_revision();
 	static int validate_item_catalog();

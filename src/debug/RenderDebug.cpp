@@ -1,7 +1,7 @@
 #include "../../src/debug/RenderDebug.hpp"
 
 RenderDebug::RenderDebug() : fps(0.0), frame_ms(0.0), visible_chunks(0),
-	loaded_chunks(0), render_distance(0), selected_block_id(0U), ram_mb(0U),
+	visible_triangles(0U), visible_cubes(0U), loaded_chunks(0), render_distance(0), selected_block_id(0U), ram_mb(0U),
 	vram_approx_mb(0U), camera_x(0.0), camera_y(0.0), camera_z(0.0),
 	camera_speed(0.0), boost_speed(0.0), revision_preview_visible(false),
 	revision_pending(false), revision_barriers_active(false), revision_map_radius(0),
@@ -18,8 +18,8 @@ RenderDebug::RenderDebug() : fps(0.0), frame_ms(0.0), visible_chunks(0),
 }
 
 RenderDebug::RenderDebug(const RenderDebug &other) : fps(0.0), frame_ms(0.0),
-	visible_chunks(0), loaded_chunks(0), render_distance(0),
-	selected_block_id(0U), ram_mb(0U), vram_approx_mb(0U), camera_x(0.0),
+	visible_chunks(0), visible_triangles(0U), visible_cubes(0U), loaded_chunks(0),
+	render_distance(0), selected_block_id(0U), ram_mb(0U), vram_approx_mb(0U), camera_x(0.0),
 	camera_y(0.0), camera_z(0.0), camera_speed(0.0), boost_speed(0.0),
 	revision_preview_visible(false), revision_pending(false),
 	revision_barriers_active(false),
@@ -43,6 +43,8 @@ RenderDebug &RenderDebug::operator=(const RenderDebug &other)
 		fps = other.fps;
 		frame_ms = other.frame_ms;
 		visible_chunks = other.visible_chunks;
+		visible_triangles = other.visible_triangles;
+		visible_cubes = other.visible_cubes;
 		loaded_chunks = other.loaded_chunks;
 		render_distance = other.render_distance;
 		selected_block_id = other.selected_block_id;
@@ -79,6 +81,8 @@ void RenderDebug::clear()
 	fps = 0.0;
 	frame_ms = 0.0;
 	visible_chunks = 0;
+	visible_triangles = 0U;
+	visible_cubes = 0U;
 	loaded_chunks = 0;
 	render_distance = 0;
 	selected_block_id = 0U;

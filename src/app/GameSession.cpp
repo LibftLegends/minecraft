@@ -11351,6 +11351,10 @@ GameSession::Action GameSession::handle_navigation()
 		return (Action::EXIT_TO_MENU);
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE)
 		return (Action::OPEN_SETTINGS);
+	/* M shows or hides the statistics overlay: FPS, triangles, cubes and
+	 * chunks. */
+	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_SETTINGS) == FT_TRUE)
+		Settings::instance().set_fps_overlay(!Settings::instance().fps_overlay());
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BOOST) == FT_TRUE)
 	{
 		boost_enabled_ = !boost_enabled_;
@@ -12749,6 +12753,18 @@ void GameSession::build_render_debug(VoxelRenderer &renderer)
     render_debug_.fps = display_fps_;
     render_debug_.frame_ms = frame_ms_;
     render_debug_.visible_chunks = 0;
+    render_debug_.visible_triangles = 0U;
+    render_debug_.visible_cubes = 0U;
+    if (renderer.get_gpu_renderer() != nullptr)
+    {
+        /* What the GPU drew on the previous frame. */
+        const GpuGeometryBatch::FrameStats drawn
+            = renderer.get_gpu_renderer()->frame_stats();
+
+        render_debug_.visible_chunks = static_cast<int32_t>(drawn.chunks);
+        render_debug_.visible_triangles = drawn.triangles;
+        render_debug_.visible_cubes = drawn.cubes;
+    }
     render_debug_.loaded_chunks = world_.loaded_chunk_count;
     render_debug_.render_distance = world_.active_render_distance;
     render_debug_.selected_block_id = selected_block_id_;

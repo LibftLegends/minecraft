@@ -38,6 +38,14 @@ class GpuGeometryBatch
 	void flush_water(GLuint world_shader_prog, GLint u_mvp,
 		GLint u_chunk_offset, const float mvp[16], const Camera &camera,
 		GpuTextureAtlas &atlas);
+	/* What the last solid flush drew, for the on-screen counters. */
+	struct FrameStats
+	{
+		uint32_t chunks;
+		uint64_t triangles;
+		uint64_t cubes;
+	};
+	FrameStats frame_stats() const;
 	size_t gpu_bytes() const;
 	bool uploaded_identity_matches(int32_t slot, uint64_t revision,
 		int32_t chunk_x, int32_t chunk_z, uint64_t voxel_revision) const;
@@ -46,6 +54,7 @@ class GpuGeometryBatch
 	void sync_pending_visible_meshes(const Camera &camera, const World &world,
 		int32_t &uploaded_count, size_t &uploaded_bytes);
 	GpuWaterBatch	_water;
+	FrameStats		_frame_stats = {0U, 0U, 0U};
 	bool			_visibility_cache_valid;
 	uint64_t		_visibility_geometry_signature;
 	double			_visibility_camera_x;

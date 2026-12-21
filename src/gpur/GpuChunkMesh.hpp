@@ -23,6 +23,8 @@ class GpuChunkMesh
 	int32_t _solid_index_count;
 	int32_t _water_index_count;
 	size_t _gpu_bytes;
+	uint32_t _triangle_count = 0U;
+	uint32_t _cube_count = 0U;
 
   public:
 	GpuChunkMesh();
@@ -50,6 +52,9 @@ class GpuChunkMesh
 	int32_t uploaded_chunk_z() const;
 	uint64_t uploaded_voxel_revision() const;
 	size_t gpu_bytes() const;
+	/* Triangles in the uploaded mesh, and cubes that show at least one face. */
+	uint32_t triangle_count() const;
+	uint32_t cube_count() const;
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	bool diagnostics_identity_matches(uint64_t revision, int32_t chunk_x,
 		int32_t chunk_z, uint64_t voxel_revision) const;

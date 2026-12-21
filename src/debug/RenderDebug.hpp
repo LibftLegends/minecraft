@@ -22,6 +22,8 @@ class RenderDebug
 	double fps;
 	double frame_ms;
 	int32_t visible_chunks;
+	uint64_t visible_triangles;
+	uint64_t visible_cubes;
 	int32_t loaded_chunks;
 	int32_t render_distance;
 	uint32_t selected_block_id;
