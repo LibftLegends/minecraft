@@ -214,6 +214,13 @@ C++, so the Linux build was probably already clean. The repo and Libft changes:
 
 ### Tests: `--validate-all` builds; 1 validator fails (expected)
 
+**Run the validators from a clean directory.** A `saves/` folder in the working
+directory (from earlier runs or from playing) can make `world-revision` fail at
+`wheat-seed-find-chunk`. `scripts/validate_clean.sh [flags]` runs them from a
+scratch directory that links to the repository but has its own empty `saves/`;
+with it `--validate-all` fails only on `lighting-harness`. The repository's own
+`saves/` was left untouched.
+
 `./build/bin/automated_tests --validate-all` (or `gmake test`): all validators
 pass except `lighting-harness`. Three full runs in a row gave the same result.
 
