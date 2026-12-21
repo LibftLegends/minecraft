@@ -5,6 +5,33 @@ Date: 2026-12-18. Method: static code reading only. Nothing was built or run,
 so "Done" means "the code exists", not "verified working". Re-verify after a
 clean build and `make test`.
 
+## Status, 2026-12-21
+
+Since the evaluation, the World, Rendering, Camera and movement, Sound,
+Interface and Animations lists below were implemented, one commit per item.
+Every item has a validator or a CPU check (`--validate-all`, run through
+`scripts/validate_clean.sh`, fails only on `lighting-harness`, as expected).
+**Nothing was looked at or listened to on a real screen or speaker for the
+later items**: the game was launched once (shaders compiled and linked, one
+frame captured) before shadows, SSAO, the held arm, sound and the overlay
+changes, and the rest was checked by compile, `glslc` syntax checks, CPU
+previews and numbers. Treat "Done" as "implemented and numerically checked".
+
+Still open:
+
+- **Multiplayer** is the largest missing piece: the protocol library exists
+  but is not wired into the game (no `--host` or `--connect`, no remote
+  players). The player list, player model and animations are ready for it.
+- **Measure the 25 FPS floor** at 1080p and 260 blocks with `--perf-test` on a
+  real GPU; shadows, SSAO and the larger world add work per frame.
+- **Look at it**: water, underwater, shadows, SSAO, clouds, the held arm, the
+  overlay, and listen to the music and effects (volumes and tuning are guesses).
+- **Linux** build and the ALSA streaming path are unverified (ALSA was only
+  compile-checked against stub headers); Windows has no streaming backend.
+- **Bonus** items (section 2) are untouched.
+- Libft has one local commit not yet pushed (the player list control); the
+  rest of this work is committed, and pushing is left to you.
+
 ## 0. Fix first: Libft submodule mismatch
 
 - The superproject records Libft at `72d1f97c` (Dec 9).
