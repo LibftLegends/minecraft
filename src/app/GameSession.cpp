@@ -1837,6 +1837,8 @@ void GameSession::reset_session_state()
 	active_render_distance_ = Settings::instance().render_distance();
 	boost_enabled_ = false;
 	sprint_tracker_.reset();
+	audio_.stop_music();
+	music_biome_valid_ = false;
 	selected_block_id_ = VOXEL_GENERATOR_DIRT_BLOCK;
 	pending_primary_presses_ = 0U;
 	remesh_only_frames_ = 0U;
@@ -2574,6 +2576,8 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     active_render_distance_ = WorldCoordinates::MIN_RENDER_DISTANCE;
     boost_enabled_ = false;
     sprint_tracker_.reset();
+    audio_.stop_music();
+    music_biome_valid_ = false;
     revision_preview_visible_ = false;
     render_debug_frame_ = 0U;
     cached_ram_mb_ = 0U;
@@ -12421,6 +12425,23 @@ void GameSession::update_camera_movement(double delta_seconds)
 		listener.z = this->camera_.z;
 		listener.yaw = this->camera_.yaw;
 		this->audio_.set_listener(listener);
+		{
+			/* The music follows the biome under the player's feet. */
+			const int32_t biome_x = static_cast<int32_t>(std::floor(this->camera_.x));
+			const int32_t biome_z = static_cast<int32_t>(std::floor(this->camera_.z));
+
+			if (!this->music_biome_valid_ || biome_x != this->music_biome_x_
+				|| biome_z != this->music_biome_z_)
+			{
+				this->music_biome_ = voxel_get_biome_index(
+						this->world_.voxel_generation_settings(), biome_x, biome_z,
+						this->seed_);
+				this->music_biome_x_ = biome_x;
+				this->music_biome_z_ = biome_z;
+				this->music_biome_valid_ = true;
+			}
+			this->audio_.update_music(delta_seconds, this->music_biome_);
+		}
 	}
 }
 

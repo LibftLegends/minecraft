@@ -3,6 +3,7 @@
 #include "../../src/audio/AudioSystem.hpp"
 #include "../../src/audio/GameAudio.hpp"
 #include "../../src/audio/MovementSounds.hpp"
+#include "../../src/audio/Music.hpp"
 #include "../../src/audio/SoundBank.hpp"
 #include "../../src/audio/SpatialAudio.hpp"
 #include <cmath>
@@ -458,15 +459,248 @@ namespace
 			return (fail("a hostile attack makes the wrong sound"));
 		return (0);
 	}
+
+	static std::vector<float> render_music(uint32_t biome, uint32_t seed, int32_t frames,
+		int32_t block)
+	{
+		MusicGenerator generator(biome, seed);
+		std::vector<float> result(static_cast<std::size_t>(frames) * 2U);
+		std::vector<float> piece(static_cast<std::size_t>(block) * 2U);
+
+		for (int32_t done = 0; done < frames; done += block)
+		{
+			const int32_t count = std::min(block, frames - done);
+
+			generator.render(piece.data(), count);
+			for (int32_t index = 0; index < count * 2; ++index)
+				result[static_cast<std::size_t>(done) * 2U + static_cast<std::size_t>(index)]
+					= piece[static_cast<std::size_t>(index)];
+		}
+		return (result);
+	}
+
+	static double rms_of(const std::vector<float> &samples, std::size_t from, std::size_t to)
+	{
+		double energy = 0.0;
+
+		for (std::size_t index = from; index < to && index < samples.size(); ++index)
+			energy += static_cast<double>(samples[index]) * static_cast<double>(samples[index]);
+		return (std::sqrt(energy / static_cast<double>(std::max<std::size_t>(1, to - from))));
+	}
+
+	static double crossing_rate_of(const std::vector<float> &samples)
+	{
+		std::size_t crossings = 0;
+		std::size_t count = 0;
+
+		for (std::size_t index = 2; index < samples.size(); index += 2)
+		{
+			if ((samples[index - 2] < 0.0f) != (samples[index] < 0.0f))
+				++crossings;
+			++count;
+		}
+		return (static_cast<double>(crossings) / static_cast<double>(std::max<std::size_t>(1, count)));
+	}
+
+	static int check_music_profiles()
+	{
+		for (uint32_t first = 0; first < MusicProfiles::COUNT; ++first)
+		{
+			const MusicProfile &a = MusicProfiles::for_biome(first);
+
+			if (a.name == nullptr || a.scale_size < 5 || a.scale_size > 7
+				|| a.tempo < 40.0 || a.tempo > 100.0 || a.density < 0.1 || a.density > 0.6)
+				return (fail("a biome has an unreasonable music profile"));
+			for (uint32_t second = first + 1; second < MusicProfiles::COUNT; ++second)
+			{
+				const MusicProfile &b = MusicProfiles::for_biome(second);
+				bool same_scale = a.scale_size == b.scale_size;
+
+				for (int32_t note = 0; note < a.scale_size && same_scale; ++note)
+					same_scale = a.scale[note] == b.scale[note];
+				if (a.root == b.root && same_scale && std::fabs(a.tempo - b.tempo) < 1.0)
+					return (fail("two biomes share the same key, scale and tempo"));
+			}
+		}
+		/* Custom biomes wrap onto the built-in profiles. */
+		if (&MusicProfiles::for_biome(13) != &MusicProfiles::for_biome(3))
+			return (fail("custom biomes do not reuse a profile"));
+		return (0);
+	}
+
+	static int check_music_generator()
+	{
+		const int32_t rate = MusicGenerator::SAMPLE_RATE;
+
+		for (uint32_t biome = 0; biome < MusicProfiles::COUNT; ++biome)
+		{
+			const std::vector<float> music = render_music(biome, 1U, rate * 12, 1000);
+			float largest = 0.0f;
+
+			for (float sample : music)
+			{
+				if (!std::isfinite(sample))
+					return (fail("the music contains a non-finite sample"));
+				largest = std::max(largest, std::fabs(sample));
+			}
+			if (largest > 1.2f)
+				return (fail("the music is far too loud"));
+			if (rms_of(music, 0U, music.size()) < 0.004 || rms_of(music, 0U, music.size()) > 0.4)
+				return (fail("the music is silent or far too loud on average"));
+			if (rms_of(music, static_cast<std::size_t>(rate) * 2U * 8U,
+					static_cast<std::size_t>(rate) * 2U * 12U) < 0.002)
+				return (fail("the music dies away"));
+		}
+		/* The same music whatever size of blocks the audio is pulled in. */
+		for (uint32_t biome = 0; biome < 10; biome += 3)
+		{
+			const std::vector<float> first = render_music(biome, 7U, rate * 3, 1024);
+			const std::vector<float> second = render_music(biome, 7U, rate * 3, 331);
+			float worst = 0.0f;
+
+			for (std::size_t index = 0; index < first.size(); ++index)
+				worst = std::max(worst, std::fabs(first[index] - second[index]));
+			if (worst > 1e-5f)
+				return (fail("the music depends on the block size"));
+		}
+		/* Seeds vary the performance; the biome sets its character. */
+		if (render_music(2U, 1U, rate, 1000) != render_music(2U, 1U, rate, 1000))
+			return (fail("the music is not deterministic"));
+		if (render_music(2U, 1U, rate, 1000) == render_music(2U, 2U, rate, 1000))
+			return (fail("a different seed plays the same music"));
+		/* High bells over snow against deep pads in the mountains. */
+		if (crossing_rate_of(render_music(3U, 1U, rate * 40, 4000))
+			<= crossing_rate_of(render_music(4U, 1U, rate * 40, 4000)) * 1.3)
+			return (fail("snow music is not brighter than mountain music"));
+		/* A busy savanna plays far more notes than the slow mountains. */
+		{
+			MusicGenerator busy(8U, 1U);
+			MusicGenerator slow(4U, 1U);
+			std::vector<float> scratch(2000);
+
+			for (int block = 0; block < 60 * rate / 1000; ++block)
+			{
+				busy.render(scratch.data(), 1000);
+				slow.render(scratch.data(), 1000);
+			}
+			if (busy.notes_started() < slow.notes_started() * 3U / 2U)
+				return (fail("the savanna is not busier than the mountains"));
+		}
+		return (0);
+	}
+
+	static int check_music_engine()
+	{
+		const int32_t rate = MusicGenerator::SAMPLE_RATE;
+		MusicEngine engine;
+		std::vector<float> out(static_cast<std::size_t>(rate) * 2U);
+		float previous_left = 0.0f;
+		float largest_step = 0.0f;
+
+		if (engine.playing() || engine.generator_count() != 0U)
+			return (fail("the music plays before anyone is anywhere"));
+		/* The first music starts at once and fades in from silence. */
+		engine.update(0.05, 3U);
+		if (!engine.playing() || engine.playing_biome() != 3U || engine.current_gain() > 0.01f)
+			return (fail("the first music does not start silent"));
+		for (int second = 0; second < 5; ++second)
+		{
+			std::fill(out.begin(), out.end(), 0.0f);
+			engine.render_add(out.data(), rate);
+		}
+		if (engine.crossfading() || engine.generator_count() != 1U || engine.current_gain() < 0.999f)
+			return (fail("the music does not settle after fading in"));
+		/* A short visit to another biome changes nothing. */
+		for (int step = 0; step < 20; ++step)
+			engine.update(0.05, 5U);
+		if (engine.playing_biome() != 3U || engine.crossfading())
+			return (fail("a brief visit already changed the music"));
+		/* Walking back home forgets the visit. */
+		engine.update(0.05, 3U);
+		/* Flapping at a border never settles on either side. */
+		for (int step = 0; step < 40; ++step)
+			engine.update(0.5, (step % 2) == 0 ? 5U : 6U);
+		if (engine.playing_biome() != 3U || engine.crossfading())
+			return (fail("music flaps between biomes at a border"));
+		/* Staying put changes the music, with a crossfade. */
+		for (int step = 0; step < 40; ++step)
+			engine.update(0.05, 5U);
+		if (!engine.crossfading() || engine.generator_count() != 2U
+			|| engine.playing_biome() != 5U)
+			return (fail("staying in a new biome does not start a crossfade"));
+		if (engine.current_gain() > 0.01f || engine.previous_gain() < 0.99f)
+			return (fail("a crossfade does not start from the old music"));
+		for (int block = 0; block < 5; ++block)
+		{
+			std::fill(out.begin(), out.end(), 0.0f);
+			engine.render_add(out.data(), rate / 2);
+			if (block == 2)
+			{
+				const float in_gain = engine.current_gain();
+				const float out_gain = engine.previous_gain();
+
+				if (std::fabs(in_gain * in_gain + out_gain * out_gain - 1.0f) > 0.01f
+					|| in_gain < 0.4f || in_gain > 0.9f)
+					return (fail("a crossfade is not equal-power"));
+				/* Another change waits for this crossfade to end. */
+				engine.update(3.0, 8U);
+				if (engine.playing_biome() != 5U)
+					return (fail("a crossfade is interrupted by a new biome"));
+			}
+			for (int32_t frame = 0; frame < rate / 2; ++frame)
+			{
+				const float left = out[static_cast<std::size_t>(frame) * 2U];
+
+				if (!std::isfinite(left))
+					return (fail("the crossfade produced a non-finite sample"));
+				largest_step = std::max(largest_step, std::fabs(left - previous_left));
+				previous_left = left;
+			}
+		}
+		if (largest_step > 0.1f)
+			return (fail("the crossfade clicks"));
+		for (int block = 0; block < 2; ++block)
+		{
+			std::fill(out.begin(), out.end(), 0.0f);
+			engine.render_add(out.data(), rate);
+		}
+		if (engine.crossfading() || engine.generator_count() != 1U || engine.playing_biome() != 5U)
+			return (fail("the old music is not released after the crossfade"));
+		/* Through the audio system: audible, and silent at zero volume. */
+		{
+			AudioSystem audio;
+			std::vector<int16_t> frames(4096);
+			double energy = 0.0;
+
+			audio.initialize(false);
+			audio.update_music(0.1, 7U);
+			for (int block = 0; block < 40; ++block)
+				audio.render(frames.data(), 2048);
+			for (std::size_t index = 0; index < frames.size(); ++index)
+				energy += static_cast<double>(frames[index]) * static_cast<double>(frames[index]);
+			if (!audio.music_playing() || audio.music_biome() != 7U || energy < 1000.0)
+				return (fail("the audio system does not play the music"));
+			audio.set_master_volume(0.0f);
+			audio.render(frames.data(), 2048);
+			for (std::size_t index = 0; index < frames.size(); ++index)
+				if (frames[index] != 0)
+					return (fail("the master volume does not silence the music"));
+			audio.stop_music();
+			if (audio.music_playing())
+				return (fail("stop_music leaves the music playing"));
+		}
+		return (0);
+	}
 }
 
 int AudioValidator::validate() const
 {
 	if (check_mixer() != 0 || check_spatial() != 0 || check_system() != 0
 		|| check_sound_bank() != 0 || check_movement_sounds() != 0
-		|| check_game_audio_mapping() != 0)
+		|| check_game_audio_mapping() != 0 || check_music_profiles() != 0
+		|| check_music_generator() != 0 || check_music_engine() != 0)
 		return (1);
 	std::printf("audio: ok mixing, looping, panning, glide, voice limit, "
-		"distance volume, listener panning, sound effects, footsteps, swimming\n");
+		"distance volume, listener panning, sound effects, footsteps, swimming, biome music, crossfade\n");
 	return (0);
 }

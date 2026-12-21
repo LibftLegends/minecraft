@@ -2,6 +2,7 @@
 # define AUDIO_SYSTEM_HPP
 
 # include "AudioMixer.hpp"
+# include "Music.hpp"
 # include "SoundBuffer.hpp"
 # include "SpatialAudio.hpp"
 # include <cstdint>
@@ -50,6 +51,13 @@ class AudioSystem
 	bool set_voice(uint32_t id, float gain, float pan, float ramp_seconds);
 	void stop_voice(uint32_t id, float fade_seconds);
 
+	/* Ambient music: tell it the biome the player is in; it crossfades to the
+	 * music of the new biome once the player has really crossed over. */
+	void update_music(double delta_seconds, uint32_t biome);
+	void stop_music();
+	uint32_t music_biome() const;
+	bool music_playing() const;
+	bool music_crossfading() const;
 	/* Mixes `frames` stereo frames of 16-bit audio, as the device would. */
 	void render(int16_t *stereo, int32_t frames);
 	std::size_t active_voices() const;
@@ -57,6 +65,8 @@ class AudioSystem
   private:
 	mutable std::mutex _mutex;
 	AudioMixer _mixer;
+	MusicEngine _music;
+	float _master_volume;
 	ListenerState _listener;
 	ft_sound_device *_device;
 	bool _device_running;

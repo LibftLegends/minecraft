@@ -4,7 +4,8 @@
 #include <cmath>
 #include <cstdio>
 
-AudioSystem::AudioSystem() : _device(nullptr), _device_running(false)
+AudioSystem::AudioSystem() : _master_volume(1.0f), _device(nullptr),
+	_device_running(false)
 {
 	_listener.x = 0.0;
 	_listener.y = 0.0;
@@ -12,8 +13,8 @@ AudioSystem::AudioSystem() : _device(nullptr), _device_running(false)
 	_listener.yaw = 0.0;
 }
 
-AudioSystem::AudioSystem(const AudioSystem &other) : _device(nullptr),
-	_device_running(false)
+AudioSystem::AudioSystem(const AudioSystem &other) : _master_volume(1.0f),
+	_device(nullptr), _device_running(false)
 {
 	(void)other;
 	_listener.x = 0.0;
@@ -109,14 +110,14 @@ void AudioSystem::set_master_volume(float volume)
 {
 	std::lock_guard<std::mutex> lock(_mutex);
 
-	_mixer.set_master_gain(volume);
+	_master_volume = volume < 0.0f ? 0.0f : volume;
 }
 
 float AudioSystem::master_volume() const
 {
 	std::lock_guard<std::mutex> lock(_mutex);
 
-	return (_mixer.master_gain());
+	return (_master_volume);
 }
 
 uint32_t AudioSystem::play_at(const std::shared_ptr<const SoundBuffer> &sound,
@@ -183,6 +184,41 @@ std::size_t AudioSystem::active_voices() const
 	return (_mixer.active_voices());
 }
 
+void AudioSystem::update_music(double delta_seconds, uint32_t biome)
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+
+	_music.update(delta_seconds, biome);
+}
+
+void AudioSystem::stop_music()
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+
+	_music.reset();
+}
+
+uint32_t AudioSystem::music_biome() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+
+	return (_music.playing_biome());
+}
+
+bool AudioSystem::music_playing() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+
+	return (_music.playing());
+}
+
+bool AudioSystem::music_crossfading() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+
+	return (_music.crossfading());
+}
+
 void AudioSystem::render(int16_t *stereo, int32_t frames)
 {
 	std::lock_guard<std::mutex> lock(_mutex);
@@ -192,11 +228,12 @@ void AudioSystem::render(int16_t *stereo, int32_t frames)
 	if (_scratch.size() < static_cast<std::size_t>(frames) * 2U)
 		_scratch.resize(static_cast<std::size_t>(frames) * 2U);
 	_mixer.render(_scratch.data(), frames);
+	_music.render_add(_scratch.data(), frames);
 	for (int32_t index = 0; index < frames * 2; ++index)
 	{
 		/* Soft limiter: clean below 0.8, then a smooth knee towards 1, so
 		 * loud overlaps bend instead of clipping harshly. */
-		const float value = _scratch[static_cast<std::size_t>(index)];
+		const float value = _scratch[static_cast<std::size_t>(index)] * _master_volume;
 		const float magnitude = std::fabs(value);
 		float clamped = value;
 
