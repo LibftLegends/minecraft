@@ -48,6 +48,8 @@ class PlayerMovement
 		double delta_seconds, bool in_water);
 
   public:
+	/* The player stands in water (feet or eye in a water block). */
+	static bool in_water(const Camera &camera, const World &world);
 	/* Swimming: horizontal speed is half the walking speed, a swimmer sinks
 	 * slowly, climbs with jump, and dives or surfaces along the view. */
 	static constexpr double SWIM_SPEED_SCALE = 0.5;

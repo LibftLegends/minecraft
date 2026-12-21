@@ -1,6 +1,9 @@
 #include "../../src/validators/AudioValidator.hpp"
 #include "../../src/audio/AudioMixer.hpp"
 #include "../../src/audio/AudioSystem.hpp"
+#include "../../src/audio/GameAudio.hpp"
+#include "../../src/audio/MovementSounds.hpp"
+#include "../../src/audio/SoundBank.hpp"
 #include "../../src/audio/SpatialAudio.hpp"
 #include <cmath>
 #include <cstdio>
@@ -266,13 +269,204 @@ namespace
 			return (fail("the master volume does not scale the output"));
 		return (0);
 	}
+
+	static double zero_crossing_rate(const SoundBuffer &sound)
+	{
+		std::size_t crossings = 0;
+
+		for (std::size_t index = 1; index < sound.samples.size(); ++index)
+			if ((sound.samples[index - 1] < 0.0f) != (sound.samples[index] < 0.0f))
+				++crossings;
+		return (static_cast<double>(crossings) / static_cast<double>(sound.samples.size()));
+	}
+
+	static int check_sound_bank()
+	{
+		const SoundId footsteps[7] = {SoundId::FOOTSTEP_GRASS, SoundId::FOOTSTEP_DIRT,
+			SoundId::FOOTSTEP_STONE, SoundId::FOOTSTEP_SAND, SoundId::FOOTSTEP_SNOW,
+			SoundId::FOOTSTEP_GRAVEL, SoundId::FOOTSTEP_WOOD};
+
+		for (uint32_t index = 0; index < static_cast<uint32_t>(SoundId::COUNT); ++index)
+		{
+			const std::shared_ptr<const SoundBuffer> sound = SoundBank::get(static_cast<SoundId>(index));
+			double energy = 0.0;
+			float largest = 0.0f;
+
+			if (!sound || sound->samples.size() < 4000U || sound->samples.size() > 90000U)
+				return (fail("a sound is missing or has an odd length"));
+			for (float sample : sound->samples)
+			{
+				if (!std::isfinite(sample))
+					return (fail("a sound contains a non-finite sample"));
+				largest = std::max(largest, std::fabs(sample));
+				energy += static_cast<double>(sample) * static_cast<double>(sample);
+			}
+			if (largest > 0.801f || largest < 0.79f)
+				return (fail("a sound is not normalised to about 0.8"));
+			if (std::sqrt(energy / static_cast<double>(sound->samples.size())) < 0.01)
+				return (fail("a sound is nearly silent"));
+			if (std::fabs(sound->samples.front()) > 0.01f || std::fabs(sound->samples.back()) > 0.01f)
+				return (fail("a sound starts or ends with a click"));
+			/* The cache hands out the same buffer, and rebuilding gives the
+			 * same samples. */
+			if (SoundBank::get(static_cast<SoundId>(index)) != sound)
+				return (fail("the sound bank rebuilds sounds it already has"));
+			if (SoundBank::synthesize(static_cast<SoundId>(index))->samples != sound->samples)
+				return (fail("a sound is not deterministic"));
+		}
+		/* The surfaces really sound different from one another. */
+		for (int first = 0; first < 7; ++first)
+			for (int second = first + 1; second < 7; ++second)
+			{
+				const std::shared_ptr<const SoundBuffer> a = SoundBank::get(footsteps[first]);
+				const std::shared_ptr<const SoundBuffer> b = SoundBank::get(footsteps[second]);
+
+				if (a->samples == b->samples)
+					return (fail("two surfaces make the identical footstep"));
+			}
+		if (zero_crossing_rate(*SoundBank::get(SoundId::FOOTSTEP_DIRT))
+			>= zero_crossing_rate(*SoundBank::get(SoundId::FOOTSTEP_STONE)))
+			return (fail("a dirt step should be duller than a stone step"));
+		if (SoundBank::get(SoundId::EXPLOSION)->samples.size()
+			<= SoundBank::get(SoundId::FOOTSTEP_STONE)->samples.size() * 4U)
+			return (fail("an explosion should be much longer than a step"));
+		return (0);
+	}
+
+	static MovementSample walking(double speed, double seconds, bool on_ground = true)
+	{
+		MovementSample sample;
+
+		sample.on_ground = on_ground;
+		sample.in_water = false;
+		sample.flying = false;
+		sample.delta_seconds = seconds;
+		sample.horizontal_distance = speed * seconds;
+		sample.vertical_velocity = 0.0;
+		return (sample);
+	}
+
+	/* Runs a movement for `seconds` and counts the events of one kind. */
+	static int count_events(MovementSounds &sounds, const MovementSample &sample,
+		double seconds, MovementSoundEvent kind)
+	{
+		MovementSoundEvent events[MovementSounds::MAXIMUM_EVENTS];
+		int total = 0;
+
+		for (double elapsed = 0.0; elapsed < seconds - 1e-9; elapsed += sample.delta_seconds)
+		{
+			const int32_t count = sounds.update(sample, events);
+
+			for (int32_t index = 0; index < count; ++index)
+				if (events[index] == kind)
+					++total;
+		}
+		return (total);
+	}
+
+	static int check_movement_sounds()
+	{
+		MovementSounds sounds;
+		MovementSample sample = walking(1.0, 1.0 / 60.0);
+		int steps;
+
+		/* The first sample is only the starting state. */
+		sounds.update(sample, nullptr);
+		/* Walking 1 block per second for 18 s: a step every 0.9 blocks. */
+		steps = count_events(sounds, sample, 18.0, MovementSoundEvent::FOOTSTEP);
+		if (steps < 19 || steps > 21)
+			return (fail("walking does not make a step every stride"));
+		/* Sprinting at 2 blocks per second steps twice as often. */
+		sounds.reset();
+		sample = walking(2.0, 1.0 / 60.0);
+		sounds.update(sample, nullptr);
+		steps = count_events(sounds, sample, 9.0, MovementSoundEvent::FOOTSTEP);
+		if (steps < 19 || steps > 21)
+			return (fail("sprinting does not step twice as fast"));
+		/* Standing still, flying and falling make no steps. */
+		sounds.reset();
+		sample = walking(0.0, 1.0 / 60.0);
+		sounds.update(sample, nullptr);
+		if (count_events(sounds, sample, 5.0, MovementSoundEvent::FOOTSTEP) != 0)
+			return (fail("standing still makes footsteps"));
+		sample = walking(5.0, 1.0 / 60.0, false);
+		if (count_events(sounds, sample, 5.0, MovementSoundEvent::FOOTSTEP) != 0)
+			return (fail("moving through the air makes footsteps"));
+		sample = walking(20.0, 1.0 / 60.0);
+		sample.flying = true;
+		if (count_events(sounds, sample, 5.0, MovementSoundEvent::FOOTSTEP) != 0)
+			return (fail("flying makes footsteps"));
+		/* A long fall lands with a thud, a hop with a step. */
+		sounds.reset();
+		sample = walking(0.0, 1.0 / 60.0);
+		sounds.update(sample, nullptr);
+		sample.on_ground = false;
+		sample.vertical_velocity = -12.0;
+		count_events(sounds, sample, 0.5, MovementSoundEvent::LANDING);
+		sample.on_ground = true;
+		sample.vertical_velocity = 0.0;
+		if (count_events(sounds, sample, 1.0 / 60.0, MovementSoundEvent::LANDING) != 1)
+			return (fail("a long fall does not land with a thud"));
+		sample.on_ground = false;
+		sample.vertical_velocity = -2.0;
+		count_events(sounds, sample, 0.2, MovementSoundEvent::FOOTSTEP);
+		sample.on_ground = true;
+		sample.vertical_velocity = 0.0;
+		if (count_events(sounds, sample, 1.0 / 60.0, MovementSoundEvent::FOOTSTEP) != 1)
+			return (fail("a short hop does not land with a footstep"));
+		/* Water: a splash in, a stroke about every 1.1 s while moving, a
+		 * splash out, no footsteps while wading. */
+		sounds.reset();
+		sample = walking(0.0, 1.0 / 60.0);
+		sounds.update(sample, nullptr);
+		sample = walking(0.5, 1.0 / 60.0, false);
+		sample.in_water = true;
+		if (count_events(sounds, sample, 1.0 / 60.0, MovementSoundEvent::SPLASH_ENTER) != 1)
+			return (fail("entering the water does not splash"));
+		steps = count_events(sounds, sample, 11.0, MovementSoundEvent::SWIM_STROKE);
+		if (steps < 9 || steps > 11)
+			return (fail("swimming does not stroke about every 1.1 seconds"));
+		sample = walking(0.0, 1.0 / 60.0, false);
+		sample.in_water = true;
+		if (count_events(sounds, sample, 5.0, MovementSoundEvent::SWIM_STROKE) != 0)
+			return (fail("floating still makes strokes"));
+		sample = walking(0.5, 1.0 / 60.0);
+		if (count_events(sounds, sample, 1.0 / 60.0, MovementSoundEvent::SPLASH_EXIT) != 1)
+			return (fail("leaving the water does not splash"));
+		return (0);
+	}
+
+	static int check_game_audio_mapping()
+	{
+		if (GameAudio::footstep_for_block(VOXEL_GENERATOR_GRASS_BLOCK) != SoundId::FOOTSTEP_GRASS
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_DIRT_BLOCK) != SoundId::FOOTSTEP_DIRT
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_STONE_BLOCK) != SoundId::FOOTSTEP_STONE
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_SAND_BLOCK) != SoundId::FOOTSTEP_SAND
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_SNOW_BLOCK) != SoundId::FOOTSTEP_SNOW
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_GRAVEL_BLOCK) != SoundId::FOOTSTEP_GRAVEL
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_OAK_LOG_BLOCK) != SoundId::FOOTSTEP_WOOD
+			|| GameAudio::footstep_for_block(VOXEL_GENERATOR_BEDROCK_BLOCK) != SoundId::FOOTSTEP_STONE)
+			return (fail("a surface makes the wrong footstep"));
+		if (GameAudio::sound_for_hostile_attack(true, static_cast<uint32_t>(EntityState::Kind::ZOMBIE), 3)
+				!= SoundId::ZOMBIE_ATTACK
+			|| GameAudio::sound_for_hostile_attack(true, static_cast<uint32_t>(EntityState::Kind::SKELETON), 2)
+				!= SoundId::SKELETON_SHOT
+			|| GameAudio::sound_for_hostile_attack(true, static_cast<uint32_t>(EntityState::Kind::SPIDER), 2)
+				!= SoundId::SPIDER_HISS
+			|| GameAudio::sound_for_hostile_attack(false, static_cast<uint32_t>(EntityState::Kind::CREEPER), 14)
+				!= SoundId::EXPLOSION)
+			return (fail("a hostile attack makes the wrong sound"));
+		return (0);
+	}
 }
 
 int AudioValidator::validate() const
 {
-	if (check_mixer() != 0 || check_spatial() != 0 || check_system() != 0)
+	if (check_mixer() != 0 || check_spatial() != 0 || check_system() != 0
+		|| check_sound_bank() != 0 || check_movement_sounds() != 0
+		|| check_game_audio_mapping() != 0)
 		return (1);
 	std::printf("audio: ok mixing, looping, panning, glide, voice limit, "
-		"distance volume, listener panning\n");
+		"distance volume, listener panning, sound effects, footsteps, swimming\n");
 	return (0);
 }

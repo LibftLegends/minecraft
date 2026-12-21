@@ -72,6 +72,9 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/audio/AudioMixer.cpp \
     src/audio/AudioSystem.cpp \
+    src/audio/SoundBank.cpp \
+    src/audio/MovementSounds.cpp \
+    src/audio/GameAudio.cpp \
     src/audio/SpatialAudio.cpp \
     src/validators/TerrainConfigValidator.cpp \
     src/validators/WorldRevisionValidator.cpp \

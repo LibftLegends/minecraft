@@ -2607,6 +2607,8 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     /* Sound output only for real play, never in headless runs. A missing
      * device only means silence. */
     (void)audio_.initialize(window.is_gpu_mode());
+    game_audio_.bind(&audio_);
+    game_audio_.reset();
     if (window.is_gpu_mode() && window.get_gpu_window() && renderer.get_gpu_renderer() == nullptr)
     {
         error_code_ = renderer.initialize_gpu(window.get_gpu_window()->get_width(),
@@ -11978,6 +11980,16 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 					bounded_damage - armor_reduction);
 				this->player_character_.take_damage(mitigated_damage,
 					FT_DAMAGE_PHYSICAL);
+				{
+					WorldEntitySnapshot attacker = {};
+					const bool attacker_known = this->world_entities_.get(
+							attack.hostile_entity_id, &attacker) == FT_ERR_SUCCESS;
+
+					this->game_audio_.hostile_attack(attack.source_x,
+						this->camera_.y - 1.0, attack.source_z, attacker_known,
+						attacker.state.type, attack.damage);
+					this->game_audio_.player_hurt();
+				}
 				if (hostile_attacks_resolved
 					< std::numeric_limits<uint32_t>::max())
 					hostile_attacks_resolved += 1U;
@@ -12242,6 +12254,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	if (primary_pressed)
 	{
 		int32_t interaction_error = this->try_attack_aimed_entity();
+		if (interaction_error == FT_ERR_SUCCESS)
+			this->game_audio_.player_attack(this->camera_, true);
 		if (interaction_error == FT_ERR_NOT_FOUND)
 		{
 			std::lock_guard<std::recursive_mutex> item_instance_lock(
@@ -12381,6 +12395,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 void GameSession::update_camera_movement(double delta_seconds)
 {
 	CameraInput input = InputReader::read_camera_input(this->boost_enabled_);
+	const double previous_x = this->camera_.x;
+	const double previous_z = this->camera_.z;
 	/* The boost key toggles fly mode. */
 	this->camera_.flying = this->boost_enabled_;
 	input.sprint = this->sprint_tracker_.update(input.forward_pressed,
@@ -12394,6 +12410,8 @@ void GameSession::update_camera_movement(double delta_seconds)
 	if (scope_error == FT_ERR_SUCCESS)
 		(void)RuntimeAnalytics::end_scope();
 	this->sync_player_character_location();
+	this->game_audio_.update_player(this->camera_, this->world_, previous_x,
+		previous_z, delta_seconds, input.sprint);
 	{
 		/* The listener's ears are the camera. */
 		ListenerState listener;

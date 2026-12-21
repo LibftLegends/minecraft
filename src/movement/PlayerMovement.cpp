@@ -132,6 +132,11 @@ bool PlayerMovement::player_in_water(const Camera &camera, const World &world)
 		&& blk == VOXEL_GENERATOR_WATER_BLOCK);
 }
 
+bool PlayerMovement::in_water(const Camera &camera, const World &world)
+{
+	return (player_in_water(camera, world));
+}
+
 bool PlayerMovement::player_on_ladder(const Camera &camera, const World &world)
 {
 	const int32_t x = static_cast<int32_t>(std::floor(camera.x));

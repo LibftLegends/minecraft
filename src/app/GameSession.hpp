@@ -5,6 +5,7 @@
 #include "../../src/camera/Camera.hpp"
 #include "../../src/movement/SprintTracker.hpp"
 #include "../../src/audio/AudioSystem.hpp"
+#include "../../src/audio/GameAudio.hpp"
 #include "../../src/world/World.hpp"
 #include "../../src/world/WorldSaveCatalog.hpp"
 #include "../../src/world/WorldRevisionServer.hpp"
@@ -950,6 +951,7 @@ class GameSession
     bool boost_enabled_;
     SprintTracker sprint_tracker_;
     AudioSystem audio_;
+    GameAudio game_audio_;
     bool active_;
     bool revision_preview_visible_;
     uint64_t render_debug_frame_;
