@@ -7,6 +7,7 @@
 # include "../../src/assets/TextureAtlas.hpp"
 # include "../../src/camera/Camera.hpp"
 # include "../../src/gpur/GlslLoader.hpp"
+# include "../../src/gpur/GpuCloudRenderer.hpp"
 # include "../../src/gpur/GpuEntityRenderer.hpp"
 # include "../../src/gpur/GpuGeometryBatch.hpp"
 # include "../../src/gpur/GpuMvpBuilder.hpp"
@@ -42,6 +43,7 @@ class GpuWorldRenderer
 	GpuTextureAtlas _atlas;
 	GpuGeometryBatch _batch;
 	GpuEntityRenderer _entities;
+	GpuCloudRenderer _clouds;
 
 	GLuint _sky_vao;
 	GLuint _crosshair_vao;

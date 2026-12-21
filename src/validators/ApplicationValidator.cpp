@@ -76,6 +76,11 @@ int ApplicationValidator::validate_hostile_mobs()
 	return (HostileMobValidator().validate());
 }
 
+int ApplicationValidator::validate_clouds()
+{
+	return (CloudValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -226,6 +231,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] hostile-mobs failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] clouds: begin\n");
+	error_code = ApplicationValidator::validate_clouds();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] clouds failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");

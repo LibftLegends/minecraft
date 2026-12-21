@@ -150,6 +150,8 @@ bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
 		return (false);
 	if (!_entities.initialize(shader_dir))
 		return (false);
+	if (!_clouds.initialize(shader_dir))
+		return (false);
 	const TextureAtlas &cpu_atlas = TextureAtlas::instance();
 	_atlas.upload(cpu_atlas);
 	_atlas.fill_tile_uvs(cpu_atlas, _tile_uvs);
@@ -170,6 +172,7 @@ void GpuWorldRenderer::destroy()
 	_atlas.destroy();
 	_batch.destroy();
 	_entities.destroy();
+	_clouds.destroy();
 	(void)_world_shader.destroy();
 	(void)_sky_shader.destroy();
 	(void)_crosshair_shader.destroy();
@@ -492,6 +495,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU water scope end failed (%d)\n",
 			analytics_error);
+	_clouds.render(camera, mvp);
 	draw_revision_barriers(camera, world, mvp);
 	draw_crosshair();
 }

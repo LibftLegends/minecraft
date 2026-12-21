@@ -26,6 +26,7 @@ class ApplicationOptions
 	bool validate_caves_mode;
 	bool validate_biomes_mode;
 	bool validate_hostile_mobs_mode;
+	bool validate_clouds_mode;
 	bool validate_voxel_configuration_mode;
 	bool validate_world_revision_mode;
 	bool validate_item_catalog_mode;
