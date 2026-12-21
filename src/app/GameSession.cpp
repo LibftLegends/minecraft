@@ -1840,6 +1840,7 @@ void GameSession::reset_session_state()
 	player_roster_.reset("PLAYER");
 	player_list_visible_ = false;
 	arm_.reset();
+	lava_burn_.reset();
 	audio_.stop_music();
 	music_biome_valid_ = false;
 	selected_block_id_ = VOXEL_GENERATOR_DIRT_BLOCK;
@@ -2109,6 +2110,8 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
 	std::fprintf(stderr, "World startup: initializing world\n");
 	#endif
 	    error_code_ = world_.initialize_for_world(seed.c_str(), this->world_id_);
+	    fluids_.reset();
+	    fluids_.attach(world_);
     if (error_code_ != FT_ERR_SUCCESS)
     {
 		std::fprintf(stderr, "[Session] startup failed stage=%s error=%d\n",
@@ -2582,6 +2585,7 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     player_roster_.reset("PLAYER");
     player_list_visible_ = false;
     arm_.reset();
+    lava_burn_.reset();
     audio_.stop_music();
     music_biome_valid_ = false;
     revision_preview_visible_ = false;
@@ -2808,6 +2812,7 @@ void GameSession::set_voxel_generation_config(const voxel_generation_config &con
 int32_t GameSession::stop()
 {
 	audio_.shutdown();
+	fluids_.detach(world_);
 	std::lock_guard<std::recursive_mutex> session_lock(
 		this->item_instance_transaction_mutex_);
 	if (this->active_)
@@ -11868,6 +11873,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		if (this->advance_nearby_crop_growth() != FT_ERR_SUCCESS)
 			return (Action::FAILED);
 	}
+	/* Water and lava flow, near the player. */
+	fluids_.update(world_, camera_.x, camera_.z, delta_seconds);
 	{
 		const RuntimeAnalyticsTimer animal_timer(RuntimeAnalyticsScope::SIMULATION_ANIMALS);
 		bool animal_state_changed = false;
@@ -12431,6 +12438,27 @@ void GameSession::update_camera_movement(double delta_seconds)
 	this->sync_player_character_location();
 	this->game_audio_.update_player(this->camera_, this->world_, previous_x,
 		previous_z, delta_seconds, input.sprint);
+	{
+		/* Lava burns anyone whose feet or eyes are in it. */
+		uint32_t feet_block = GAME_VOXEL_AIR_BLOCK;
+		uint32_t eye_block = GAME_VOXEL_AIR_BLOCK;
+		const bool in_lava = (this->world_.block_id_at(
+					static_cast<int32_t>(std::floor(this->camera_.x)),
+					static_cast<int32_t>(std::floor(this->camera_.y - 1.4)),
+					static_cast<int32_t>(std::floor(this->camera_.z)), &feet_block)
+				&& voxel_block_is_lava_fluid(feet_block) == FT_TRUE)
+			|| (this->world_.block_id_at(static_cast<int32_t>(std::floor(this->camera_.x)),
+					static_cast<int32_t>(std::floor(this->camera_.y)),
+					static_cast<int32_t>(std::floor(this->camera_.z)), &eye_block)
+				&& voxel_block_is_lava_fluid(eye_block) == FT_TRUE);
+		const int32_t burn = this->lava_burn_.update(delta_seconds, in_lava);
+
+		if (burn > 0 && this->player_character_.get_hit_points() > 0)
+		{
+			this->player_character_.take_damage(burn, FT_DAMAGE_PHYSICAL);
+			this->game_audio_.player_hurt();
+		}
+	}
 	this->arm_.update(delta_seconds, std::hypot(this->camera_.x - previous_x,
 			this->camera_.z - previous_z) / delta_seconds,
 		this->camera_.on_ground && !this->camera_.flying);

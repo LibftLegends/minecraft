@@ -6,7 +6,9 @@
 #include "../../src/movement/SprintTracker.hpp"
 #include "../../src/audio/AudioSystem.hpp"
 #include "../../src/audio/GameAudio.hpp"
+#include "../../src/world/FluidSimulation.hpp"
 #include "../../src/player/PlayerRoster.hpp"
+#include "../../src/player/LavaBurn.hpp"
 #include "../../src/entities/FirstPersonArm.hpp"
 #include "../../src/world/World.hpp"
 #include "../../src/world/WorldSaveCatalog.hpp"
@@ -956,6 +958,8 @@ class GameSession
     GameAudio game_audio_;
     PlayerRoster player_roster_;
     FirstPersonArm arm_;
+    FluidSimulation fluids_;
+    LavaBurn lava_burn_;
     bool player_list_visible_ = false;
     uint32_t music_biome_ = 0U;
     int32_t music_biome_x_ = 0;

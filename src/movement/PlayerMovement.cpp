@@ -124,12 +124,71 @@ bool PlayerMovement::player_in_water(const Camera &camera, const World &world)
 	ez = static_cast<int32_t>(std::floor(camera.z));
 	blk = 0U;
 	if (world.block_id_at(ex, ey, ez, &blk)
-		&& blk == VOXEL_GENERATOR_WATER_BLOCK)
+		&& voxel_block_is_water_fluid(blk) == FT_TRUE)
 		return (true);
 	fy = static_cast<int32_t>(std::floor(camera.y - 1.5));
 	blk = 0U;
 	return (world.block_id_at(ex, fy, ez, &blk)
-		&& blk == VOXEL_GENERATOR_WATER_BLOCK);
+		&& voxel_block_is_water_fluid(blk) == FT_TRUE);
+}
+
+void PlayerMovement::current_push(uint32_t cell_block, const uint32_t neighbours[4],
+	double *push_x, double *push_z)
+{
+	const uint32_t here = voxel_fluid_level(cell_block);
+	const double directions[4][2] = {{1.0, 0.0}, {-1.0, 0.0}, {0.0, 1.0}, {0.0, -1.0}};
+	double total_x;
+	double total_z;
+	double length;
+
+	*push_x = 0.0;
+	*push_z = 0.0;
+	if (voxel_block_is_flowing_water(cell_block) != FT_TRUE)
+		return ;
+	total_x = 0.0;
+	total_z = 0.0;
+	for (int32_t side = 0; side < 4; ++side)
+	{
+		uint32_t level = 0U;
+		const uint32_t neighbour = neighbours[side];
+
+		if (voxel_block_is_water_fluid(neighbour) == FT_TRUE)
+			level = voxel_fluid_level(neighbour);
+		else if (voxel_block_is_solid(neighbour) == FT_TRUE)
+			level = here;
+		if (level < here)
+		{
+			total_x += directions[side][0] * static_cast<double>(here - level);
+			total_z += directions[side][1] * static_cast<double>(here - level);
+		}
+	}
+	length = std::hypot(total_x, total_z);
+	if (length < 1e-9)
+		return ;
+	*push_x = total_x / length * CURRENT_SPEED;
+	*push_z = total_z / length * CURRENT_SPEED;
+}
+
+void PlayerMovement::water_current(const Camera &camera, const World &world,
+	double *push_x, double *push_z)
+{
+	const int32_t x = static_cast<int32_t>(std::floor(camera.x));
+	const int32_t y = static_cast<int32_t>(std::floor(camera.y - 1.0));
+	const int32_t z = static_cast<int32_t>(std::floor(camera.z));
+	const int32_t offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+	uint32_t cell = GAME_VOXEL_AIR_BLOCK;
+	uint32_t neighbours[4] = {GAME_VOXEL_AIR_BLOCK, GAME_VOXEL_AIR_BLOCK,
+		GAME_VOXEL_AIR_BLOCK, GAME_VOXEL_AIR_BLOCK};
+
+	*push_x = 0.0;
+	*push_z = 0.0;
+	if (!world.block_id_at(x, y, z, &cell)
+		|| voxel_block_is_flowing_water(cell) != FT_TRUE)
+		return ;
+	for (int32_t side = 0; side < 4; ++side)
+		(void)world.block_id_at(x + offsets[side][0], y, z + offsets[side][1],
+			&neighbours[side]);
+	current_push(cell, neighbours, push_x, push_z);
 }
 
 bool PlayerMovement::in_water(const Camera &camera, const World &world)
@@ -274,6 +333,16 @@ void PlayerMovement::update_player_horizontal_motion(Camera *camera,
 	delta = camera_horizontal_delta(*camera, input, delta_seconds,
 			in_water ? SWIM_SPEED_SCALE : 1.0,
 			camera->flying || (in_water && head_in_water(*camera, world)));
+	if (in_water)
+	{
+		/* Flowing water carries a swimmer along. */
+		double push_x;
+		double push_z;
+
+		water_current(*camera, world, &push_x, &push_z);
+		delta.x += push_x * delta_seconds;
+		delta.z += push_z * delta_seconds;
+	}
 	can_step = in_water && !input.speed_boost;
 	stepped = false;
 	if (can_step == true)
@@ -296,7 +365,7 @@ bool PlayerMovement::head_in_water(const Camera &camera, const World &world)
 	return (world.block_id_at(static_cast<int32_t>(std::floor(camera.x)),
 			static_cast<int32_t>(std::floor(camera.y)),
 			static_cast<int32_t>(std::floor(camera.z)), &blk)
-		&& blk == VOXEL_GENERATOR_WATER_BLOCK);
+		&& voxel_block_is_water_fluid(blk) == FT_TRUE);
 }
 
 double PlayerMovement::swim_target_velocity(const Camera &camera,

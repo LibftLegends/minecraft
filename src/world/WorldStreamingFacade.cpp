@@ -510,7 +510,12 @@ int32_t World::delete_block_at(int32_t world_x, int32_t world_y,
 	result = WorldBlockEditor::delete_block_at(*this, world_x, world_y,
 		world_z);
 	if (result == FT_ERR_SUCCESS)
+	{
 		commit_fluid_override(this->fluid_cell_overrides_, edit, index, existing);
+		if (this->block_change_observer_ != nullptr)
+			this->block_change_observer_(this->block_change_user_data_, world_x,
+				world_y, world_z);
+	}
 	return (result);
 }
 
@@ -532,7 +537,12 @@ int32_t World::place_block_at(int32_t world_x, int32_t world_y, int32_t world_z,
 	result = WorldBlockEditor::place_block_at(*this, world_x, world_y,
 		world_z, block_id);
 	if (result == FT_ERR_SUCCESS)
+	{
 		commit_fluid_override(this->fluid_cell_overrides_, edit, index, existing);
+		if (this->block_change_observer_ != nullptr)
+			this->block_change_observer_(this->block_change_user_data_, world_x,
+				world_y, world_z);
+	}
 	return (result);
 }
 
@@ -571,16 +581,50 @@ int32_t World::replace_block_state_at(int32_t world_x, int32_t world_y,
 		world_z, expected_block_id, replacement_block_id, expected_voxel_revision,
 		prepared);
 	if (result == FT_ERR_SUCCESS)
+	{
 		commit_fluid_override(this->fluid_cell_overrides_, edit, index, existing);
+		if (this->block_change_observer_ != nullptr)
+			this->block_change_observer_(this->block_change_user_data_, world_x,
+				world_y, world_z);
+	}
 	return (result);
+}
+
+void World::set_block_change_observer(BlockChangeObserver observer,
+	void *user_data) noexcept
+{
+	std::unique_lock<std::shared_mutex> lock(this->world_data_mutex_);
+
+	this->block_change_observer_ = observer;
+	this->block_change_user_data_ = user_data;
 }
 
 int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
 	uint64_t expected_voxel_revision, const WorldChunkBlockEdit *edits,
 	std::size_t count)
 {
-	if (edits == nullptr || count == 0U || count > MAX_CHUNK_BLOCK_EDITS
-		|| expected_voxel_revision == 0U)
+	if (count > MAX_CHUNK_BLOCK_EDITS)
+		return (FT_ERR_INVALID_ARGUMENT);
+	return (this->replace_chunk_block_states_internal(chunk_x, chunk_z,
+			expected_voxel_revision, edits, count, false));
+}
+
+int32_t World::apply_fluid_updates(int32_t chunk_x, int32_t chunk_z,
+	const WorldChunkBlockEdit *edits, std::size_t count)
+{
+	if (count > MAX_FLUID_CHUNK_EDITS)
+		return (FT_ERR_INVALID_ARGUMENT);
+	/* The revision is read under the lock inside; 0 means "current". */
+	return (this->replace_chunk_block_states_internal(chunk_x, chunk_z, 0U, edits,
+			count, true));
+}
+
+int32_t World::replace_chunk_block_states_internal(int32_t chunk_x, int32_t chunk_z,
+	uint64_t expected_voxel_revision, const WorldChunkBlockEdit *edits,
+	std::size_t count, bool fluid_flow)
+{
+	if (edits == nullptr || count == 0U
+		|| (!fluid_flow && expected_voxel_revision == 0U))
 		return (FT_ERR_INVALID_ARGUMENT);
 	std::unique_lock<std::shared_mutex> lock(this->world_data_mutex_);
 	if (this->terrain_chunk_store_.has_reserved_edit())
@@ -588,7 +632,7 @@ int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
 	WorldChunk *chunk = this->find_chunk_mutable(chunk_x, chunk_z);
 	if (chunk == nullptr || !chunk->initialized)
 		return (FT_ERR_NOT_FOUND);
-	if (chunk->voxel_revision != expected_voxel_revision)
+	if (!fluid_flow && chunk->voxel_revision != expected_voxel_revision)
 		return (FT_ERR_INVALID_STATE);
 	bool lighting_changed = false;
 	for (std::size_t index = 0U; index < count; ++index)
@@ -600,8 +644,9 @@ int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
 			|| edit.expected_block_id == edit.replacement_block_id
 			|| voxel_block_is_known(edit.expected_block_id) != FT_TRUE
 			|| voxel_block_is_known(edit.replacement_block_id) != FT_TRUE
-			|| voxel_block_is_flowing_fluid(edit.expected_block_id) == FT_TRUE
-			|| voxel_block_is_flowing_fluid(edit.replacement_block_id) == FT_TRUE)
+			|| (!fluid_flow
+				&& (voxel_block_is_flowing_fluid(edit.expected_block_id) == FT_TRUE
+					|| voxel_block_is_flowing_fluid(edit.replacement_block_id) == FT_TRUE)))
 			return (FT_ERR_INVALID_ARGUMENT);
 		if (std::any_of(edits, edits + index, [&edit](const WorldChunkBlockEdit &other)
 			{
@@ -642,10 +687,14 @@ int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
 			chunk->world_z + edit.local_z, edit.replacement_block_id};
 		std::size_t position;
 		bool existing;
-		result = prepare_fluid_override(overrides, cell, position, existing);
-		if (result != FT_ERR_SUCCESS)
-			return (result);
-		commit_fluid_override(overrides, cell, position, existing);
+		/* Flowing fluid is part of the chunk data, not a saved override. */
+		if (!fluid_flow)
+		{
+			result = prepare_fluid_override(overrides, cell, position, existing);
+			if (result != FT_ERR_SUCCESS)
+				return (result);
+			commit_fluid_override(overrides, cell, position, existing);
+		}
 		const game_block_edit_op operation = {cell.world_x, cell.world_y, cell.world_z,
 			cell.block_id, this->current_tick};
 		result = replacement.apply_block_edit(edit.local_x, edit.local_y, edit.local_z,
@@ -695,6 +744,11 @@ int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
 	/* The streamer can retry submission from the dirty interactive entry. The
 	 * edits and terrain file are already committed at this point. */
 	(void)this->chunk_streamer.queue_chunk_remesh(*chunk);
+	if (this->block_change_observer_ != nullptr)
+		for (std::size_t index = 0U; index < count; ++index)
+			this->block_change_observer_(this->block_change_user_data_,
+				chunk->world_x + edits[index].local_x, edits[index].local_y,
+				chunk->world_z + edits[index].local_z);
 	return (FT_ERR_SUCCESS);
 }
 
@@ -807,7 +861,7 @@ bool World::farmland_is_hydrated(int32_t world_x, int32_t world_y,
 				uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
 				if (WorldBlockQuery::block_id_at(*this, water_x, water_y,
 					water_z, &block_id)
-					&& block_id == VOXEL_GENERATOR_WATER_BLOCK_ID)
+					&& voxel_block_is_water_fluid(block_id) == FT_TRUE)
 					return (true);
 			}
 		}
@@ -840,7 +894,7 @@ bool World::has_water_source_near(int32_t world_x, int32_t soil_y,
 				uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
 				if (WorldBlockQuery::block_id_at(*this, water_x, water_y,
 					water_z, &block_id)
-					&& block_id == VOXEL_GENERATOR_WATER_BLOCK_ID)
+					&& voxel_block_is_water_fluid(block_id) == FT_TRUE)
 					return (true);
 			}
 		}

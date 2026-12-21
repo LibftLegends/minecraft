@@ -106,6 +106,11 @@ int ApplicationValidator::validate_animation()
 	return (AnimationValidator().validate());
 }
 
+int ApplicationValidator::validate_fluids()
+{
+	return (FluidValidator().validate());
+}
+
 int ApplicationValidator::validate_blocks()
 {
 	return (BlockVisualsValidator().validate());
@@ -303,6 +308,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] animation failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] fluids: begin\n");
+	error_code = ApplicationValidator::validate_fluids();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] fluids failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] blocks: begin\n");

@@ -32,6 +32,7 @@ class ApplicationOptions
 	bool validate_audio_mode;
 	bool validate_interface_mode;
 	bool validate_animation_mode;
+	bool validate_fluids_mode;
 	bool validate_blocks_mode;
 	bool validate_voxel_configuration_mode;
 	bool validate_world_revision_mode;

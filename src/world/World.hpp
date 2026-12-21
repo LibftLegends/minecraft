@@ -223,6 +223,21 @@ class World
 		uint64_t expected_voxel_revision,
 		WorldTerrainChunkStore::PreparedEdit *prepared = nullptr);
 	static constexpr std::size_t MAX_CHUNK_BLOCK_EDITS = 64U;
+	static constexpr std::size_t MAX_FLUID_CHUNK_EDITS = 512U;
+	/* Told about every cell whose block changed (a player's edit, a batch, a
+	 * fluid update), after the change is made and while the world is locked:
+	 * the callback must only note the position and never call back into the
+	 * world. */
+	typedef void (*BlockChangeObserver)(void *user_data, int32_t world_x,
+		int32_t world_y, int32_t world_z);
+	void set_block_change_observer(BlockChangeObserver observer,
+		void *user_data) noexcept;
+	/* Applies fluid flow to distinct cells of one loaded chunk: like
+	 * replace_chunk_block_states but without an expected revision, allowing
+	 * flowing water and lava, and without adding to the saved override list
+	 * (flow state lives in the chunk data). One terrain write per call. */
+	int32_t apply_fluid_updates(int32_t chunk_x, int32_t chunk_z,
+		const WorldChunkBlockEdit *edits, std::size_t count);
 	/* Replace distinct cells in one loaded chunk at one expected revision.
 	 * A successful batch publishes one voxel revision and one terrain write. */
 	int32_t replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
@@ -542,6 +557,11 @@ class World
 		uint32_t block_id;
 	};
 	std::vector<FluidCellOverride> fluid_cell_overrides_;
+	BlockChangeObserver block_change_observer_ = nullptr;
+	void *block_change_user_data_ = nullptr;
+	int32_t replace_chunk_block_states_internal(int32_t chunk_x, int32_t chunk_z,
+		uint64_t expected_voxel_revision, const WorldChunkBlockEdit *edits,
+		std::size_t count, bool fluid_flow);
 
     void copy_seed(const char *seed_value);
     int32_t initialize_internal(const char *seed_value,

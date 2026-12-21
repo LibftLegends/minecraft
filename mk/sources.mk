@@ -41,6 +41,7 @@ SRC = \
     src/movement/PlayerMovement.cpp \
     src/movement/SprintTracker.cpp \
     src/player/PlayerRoster.cpp \
+    src/player/LavaBurn.cpp \
     src/physics/PlayerGeometry.cpp \
     src/physics/PlayerGround.cpp \
     src/physics/PlayerCollision.cpp \
@@ -73,6 +74,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/FluidValidator.cpp \
     src/validators/BlockVisualsValidator.cpp \
     src/audio/AudioMixer.cpp \
     src/audio/AudioSystem.cpp \
@@ -117,6 +119,7 @@ SRC = \
     src/meshes/PerspectiveTriangleRasterizer.cpp \
     src/meshes/ChunkMeshRenderer.cpp \
     src/world/World.cpp \
+    src/world/FluidSimulation.cpp \
     src/world/WorldChunkInstabilityFacade.cpp \
     src/world/WorldChunkInstabilityStore.cpp \
     src/world/WorldTerrainChunkStore.cpp \

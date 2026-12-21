@@ -48,6 +48,17 @@ class PlayerMovement
 		double delta_seconds, bool in_water);
 
   public:
+	/* How hard flowing water shoves a swimmer, in blocks per second. */
+	static constexpr double CURRENT_SPEED = 1.1;
+	/* The push of the water at a cell on a swimmer: towards the neighbours
+	 * with thinner water (or open air to fall into), away from thicker.
+	 * `neighbours` are the blocks at +x, -x, +z and -z of the cell. Sources
+	 * and still water give no push. */
+	static void current_push(uint32_t cell_block, const uint32_t neighbours[4],
+		double *push_x, double *push_z);
+	/* The push at the player's position in the world. */
+	static void water_current(const Camera &camera, const World &world,
+		double *push_x, double *push_z);
 	/* The player stands in water (feet or eye in a water block). */
 	static bool in_water(const Camera &camera, const World &world);
 	/* Swimming: horizontal speed is half the walking speed, a swimmer sinks

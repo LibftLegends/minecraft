@@ -644,7 +644,7 @@ bool GpuWorldRenderer::is_underwater(const Camera &camera, const World &world)
 	return (world.block_id_at(static_cast<int32_t>(std::floor(camera.x)),
 			static_cast<int32_t>(std::floor(camera.y)),
 			static_cast<int32_t>(std::floor(camera.z)), &eye_block)
-		&& eye_block == VOXEL_GENERATOR_WATER_BLOCK);
+		&& voxel_block_is_water_fluid(eye_block) == FT_TRUE);
 }
 
 void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
