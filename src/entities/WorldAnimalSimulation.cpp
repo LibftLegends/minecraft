@@ -151,7 +151,8 @@ int32_t WorldAnimalSimulation::tick(World &world,
 	WorldEntityStore &entities, double center_x, double center_y,
 	double center_z, uint64_t server_tick, bool *state_changed_out,
 	std::vector<WorldAnimalProductionEvent> *production_events_out,
-	std::vector<WorldHostileAttackEvent> *hostile_attacks_out) noexcept
+	std::vector<WorldHostileAttackEvent> *hostile_attacks_out,
+	bool simulate_hostiles) noexcept
 {
 	std::vector<WorldEntitySnapshot> nearby;
 	std::vector<WorldAnimalProductionEvent> production_events;
@@ -195,7 +196,8 @@ int32_t WorldAnimalSimulation::tick(World &world,
 		const bool animal = is_animal(state.type);
 		const bool hostile = is_hostile(state.type);
 		int32_t hostile_damage = 0;
-		if ((!animal && !hostile) || server_tick <= state.tick
+		if ((hostile && !simulate_hostiles)
+			|| (!animal && !hostile) || server_tick <= state.tick
 			|| !coordinate_is_representable(state.position_x)
 			|| !coordinate_is_representable(state.position_z))
 			continue;

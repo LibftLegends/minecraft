@@ -1,0 +1,348 @@
+#include "EntityModel.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+	struct Colour
+	{
+		float r;
+		float g;
+		float b;
+	};
+
+	struct Transform
+	{
+		double yaw_cos;
+		double yaw_sin;
+		double tilt_cos;
+		double tilt_sin;
+		double scale;
+		double base_x;
+		double base_y;
+		double base_z;
+		float brightness;
+		float flash;
+	};
+
+	struct Point
+	{
+		double x;
+		double y;
+		double z;
+	};
+
+	/* One box: centre, half sizes, a pivot to swing around, and the swing
+	 * about Z (outward), X (forward) and Y (turn), in that order. */
+	struct Part
+	{
+		Point centre;
+		Point half;
+		Point pivot;
+		double swing_x;
+		double swing_y;
+		double swing_z;
+		Colour colour;
+	};
+
+	static Point rotate_part(const Part &part, Point p)
+	{
+		double x = p.x - part.pivot.x;
+		double y = p.y - part.pivot.y;
+		double z = p.z - part.pivot.z;
+		double rotated;
+
+		if (part.swing_z != 0.0)
+		{
+			rotated = x * std::cos(part.swing_z) - y * std::sin(part.swing_z);
+			y = x * std::sin(part.swing_z) + y * std::cos(part.swing_z);
+			x = rotated;
+		}
+		if (part.swing_x != 0.0)
+		{
+			rotated = y * std::cos(part.swing_x) - z * std::sin(part.swing_x);
+			z = y * std::sin(part.swing_x) + z * std::cos(part.swing_x);
+			y = rotated;
+		}
+		if (part.swing_y != 0.0)
+		{
+			rotated = x * std::cos(part.swing_y) + z * std::sin(part.swing_y);
+			z = -x * std::sin(part.swing_y) + z * std::cos(part.swing_y);
+			x = rotated;
+		}
+		Point result;
+
+		result.x = x + part.pivot.x;
+		result.y = y + part.pivot.y;
+		result.z = z + part.pivot.z;
+		return (result);
+	}
+
+	static void emit_vertex(std::vector<EntityModelVertex> &out,
+		const Transform &transform, Point p, Colour colour, float shade)
+	{
+		/* Fall over backwards when dead, then turn to face the heading. */
+		const double tilted_y = p.y * transform.tilt_cos - p.z * transform.tilt_sin;
+		const double tilted_z = p.y * transform.tilt_sin + p.z * transform.tilt_cos;
+		const double turned_x = p.x * transform.yaw_cos + tilted_z * transform.yaw_sin;
+		const double turned_z = -p.x * transform.yaw_sin + tilted_z * transform.yaw_cos;
+		EntityModelVertex vertex;
+		const float flash = transform.flash;
+		const float light = transform.brightness * shade;
+
+		vertex.position[0] = static_cast<float>(transform.base_x
+			+ turned_x * transform.scale);
+		vertex.position[1] = static_cast<float>(transform.base_y
+			+ tilted_y * transform.scale);
+		vertex.position[2] = static_cast<float>(transform.base_z
+			+ turned_z * transform.scale);
+		vertex.color[0] = std::min(1.0f, (colour.r + (1.0f - colour.r) * flash) * light);
+		vertex.color[1] = std::min(1.0f, (colour.g + (1.0f - colour.g) * flash) * light);
+		vertex.color[2] = std::min(1.0f, (colour.b + (1.0f - colour.b) * flash) * light);
+		out.push_back(vertex);
+	}
+
+	static void emit_box(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const Part &part)
+	{
+		/* corner index bit 0 = +x, bit 1 = +y, bit 2 = +z */
+		Point corners[8];
+		static const int faces[6][4] = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 2, 6, 4},
+			{1, 5, 7, 3}, {2, 3, 7, 6}, {0, 4, 5, 1}};
+		/* back, front, left, right, top, bottom */
+		static const float shade[6] = {0.7f, 0.8f, 0.65f, 0.65f, 1.0f, 0.5f};
+
+		for (int index = 0; index < 8; ++index)
+		{
+			Point corner = {part.centre.x + ((index & 1) ? part.half.x : -part.half.x),
+				part.centre.y + ((index & 2) ? part.half.y : -part.half.y),
+				part.centre.z + ((index & 4) ? part.half.z : -part.half.z)};
+
+			corners[index] = rotate_part(part, corner);
+		}
+		for (int face = 0; face < 6; ++face)
+		{
+			const int *quad = faces[face];
+
+			emit_vertex(out, transform, corners[quad[0]], part.colour, shade[face]);
+			emit_vertex(out, transform, corners[quad[1]], part.colour, shade[face]);
+			emit_vertex(out, transform, corners[quad[2]], part.colour, shade[face]);
+			emit_vertex(out, transform, corners[quad[0]], part.colour, shade[face]);
+			emit_vertex(out, transform, corners[quad[2]], part.colour, shade[face]);
+			emit_vertex(out, transform, corners[quad[3]], part.colour, shade[face]);
+		}
+	}
+
+	static Part make_part(double cx, double cy, double cz, double hx, double hy,
+		double hz, Colour colour)
+	{
+		Part part;
+
+		part.centre = {cx, cy, cz};
+		part.half = {hx, hy, hz};
+		part.pivot = {cx, cy, cz};
+		part.swing_x = 0.0;
+		part.swing_y = 0.0;
+		part.swing_z = 0.0;
+		part.colour = colour;
+		return (part);
+	}
+
+	static Part limb(double pivot_x, double pivot_y, double pivot_z, double hx,
+		double length, double hz, double swing, Colour colour)
+	{
+		Part part = make_part(pivot_x, pivot_y - length * 0.5, pivot_z, hx,
+				length * 0.5, hz, colour);
+
+		part.pivot = {pivot_x, pivot_y, pivot_z};
+		part.swing_x = swing;
+		return (part);
+	}
+
+	/* How far the legs swing: a walk cycle while moving, still when idle. */
+	static double walk_swing(const EntityState &state, double time_seconds)
+	{
+		const double speed = std::hypot(state.velocity_x, state.velocity_z);
+
+		if (speed < 0.05)
+			return (0.0);
+		return (std::sin(time_seconds * 3.5 * std::min(3.0, 1.0 + speed)
+				+ static_cast<double>(state.id) * 1.7)
+			* std::min(0.9, 0.35 + speed * 0.25));
+	}
+
+	static void build_zombie(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state, double time_seconds)
+	{
+		const Colour skin = {0.36f, 0.58f, 0.30f};
+		const Colour shirt = {0.17f, 0.55f, 0.72f};
+		const Colour trousers = {0.25f, 0.22f, 0.52f};
+		const Colour eye = {0.08f, 0.10f, 0.08f};
+		const double swing = walk_swing(state, time_seconds);
+		const bool attacking = state.action_state
+			== static_cast<uint32_t>(EntityState::ActionState::ATTACKING);
+		const bool chasing = attacking || std::hypot(state.velocity_x,
+				state.velocity_z) > 0.05;
+		double arm_a = 0.0;
+		double arm_b = 0.0;
+
+		if (chasing)
+		{
+			/* Arms out in front, with a lazy sway; a hard flail when hitting. */
+			arm_a = -1.5 + std::sin(time_seconds * 2.2) * 0.06;
+			arm_b = arm_a;
+			if (attacking)
+			{
+				arm_a += std::sin(time_seconds * 22.0) * 0.45;
+				arm_b -= std::sin(time_seconds * 22.0) * 0.45;
+			}
+		}
+		else
+		{
+			arm_a = 0.04;
+			arm_b = -0.04;
+		}
+		emit_box(out, transform, limb(-0.125, 0.75, 0.0, 0.125, 0.75, 0.125, swing, trousers));
+		emit_box(out, transform, limb(0.125, 0.75, 0.0, 0.125, 0.75, 0.125, -swing, trousers));
+		emit_box(out, transform, make_part(0.0, 1.125, 0.0, 0.25, 0.375, 0.125, shirt));
+		emit_box(out, transform, limb(-0.375, 1.5, 0.0, 0.125, 0.75, 0.125, arm_a, skin));
+		emit_box(out, transform, limb(0.375, 1.5, 0.0, 0.125, 0.75, 0.125, arm_b, skin));
+		emit_box(out, transform, make_part(0.0, 1.75, 0.0, 0.25, 0.25, 0.25, skin));
+		emit_box(out, transform, make_part(-0.125, 1.8, 0.255, 0.06, 0.04, 0.012, eye));
+		emit_box(out, transform, make_part(0.125, 1.8, 0.255, 0.06, 0.04, 0.012, eye));
+		emit_box(out, transform, make_part(0.0, 1.66, 0.255, 0.09, 0.025, 0.012, eye));
+	}
+
+	static void build_creeper(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state, double time_seconds)
+	{
+		const Colour green = {0.31f, 0.62f, 0.27f};
+		const Colour dark = {0.20f, 0.45f, 0.19f};
+		const Colour face = {0.04f, 0.10f, 0.04f};
+		const double swing = walk_swing(state, time_seconds);
+
+		emit_box(out, transform, limb(-0.125, 0.375, 0.2, 0.125, 0.375, 0.125, swing, dark));
+		emit_box(out, transform, limb(0.125, 0.375, 0.2, 0.125, 0.375, 0.125, -swing, dark));
+		emit_box(out, transform, limb(-0.125, 0.375, -0.2, 0.125, 0.375, 0.125, -swing, dark));
+		emit_box(out, transform, limb(0.125, 0.375, -0.2, 0.125, 0.375, 0.125, swing, dark));
+		emit_box(out, transform, make_part(0.0, 0.75, 0.0, 0.25, 0.375, 0.125, green));
+		emit_box(out, transform, make_part(0.0, 1.375, 0.0, 0.25, 0.25, 0.25, green));
+		emit_box(out, transform, make_part(-0.125, 1.43, 0.255, 0.07, 0.07, 0.012, face));
+		emit_box(out, transform, make_part(0.125, 1.43, 0.255, 0.07, 0.07, 0.012, face));
+		emit_box(out, transform, make_part(0.0, 1.31, 0.255, 0.05, 0.1, 0.012, face));
+		emit_box(out, transform, make_part(-0.075, 1.25, 0.255, 0.04, 0.08, 0.012, face));
+		emit_box(out, transform, make_part(0.075, 1.25, 0.255, 0.04, 0.08, 0.012, face));
+	}
+
+	static void build_skeleton(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state, double time_seconds)
+	{
+		const Colour bone = {0.84f, 0.84f, 0.79f};
+		const Colour shade = {0.62f, 0.62f, 0.58f};
+		const Colour socket = {0.10f, 0.10f, 0.10f};
+		const double swing = walk_swing(state, time_seconds);
+		const bool aiming = state.action_state
+			== static_cast<uint32_t>(EntityState::ActionState::ATTACKING);
+
+		emit_box(out, transform, limb(-0.1, 0.8, 0.0, 0.06, 0.8, 0.06, swing, bone));
+		emit_box(out, transform, limb(0.1, 0.8, 0.0, 0.06, 0.8, 0.06, -swing, bone));
+		emit_box(out, transform, make_part(0.0, 1.2, 0.0, 0.25, 0.4, 0.09, shade));
+		emit_box(out, transform, limb(-0.31, 1.55, 0.0, 0.06, 0.8, 0.06,
+			aiming ? -1.45 : -swing, bone));
+		emit_box(out, transform, limb(0.31, 1.55, 0.0, 0.06, 0.8, 0.06,
+			aiming ? -1.35 : swing, bone));
+		emit_box(out, transform, make_part(0.0, 1.8, 0.0, 0.25, 0.25, 0.25, bone));
+		emit_box(out, transform, make_part(-0.125, 1.83, 0.255, 0.06, 0.06, 0.012, socket));
+		emit_box(out, transform, make_part(0.125, 1.83, 0.255, 0.06, 0.06, 0.012, socket));
+	}
+
+	static void build_spider(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state, double time_seconds)
+	{
+		const Colour fur = {0.30f, 0.24f, 0.21f};
+		const Colour leg = {0.20f, 0.16f, 0.14f};
+		const Colour eye = {0.85f, 0.10f, 0.10f};
+		const double swing = walk_swing(state, time_seconds);
+
+		emit_box(out, transform, make_part(0.0, 0.5, -0.5, 0.4, 0.3, 0.5, fur));
+		emit_box(out, transform, make_part(0.0, 0.45, 0.2, 0.15, 0.15, 0.15, leg));
+		emit_box(out, transform, make_part(0.0, 0.5, 0.45, 0.3, 0.25, 0.25, fur));
+		emit_box(out, transform, make_part(-0.1, 0.58, 0.705, 0.06, 0.06, 0.012, eye));
+		emit_box(out, transform, make_part(0.1, 0.58, 0.705, 0.06, 0.06, 0.012, eye));
+		for (int pair = 0; pair < 4; ++pair)
+		{
+			const double along = 0.35 - 0.3 * static_cast<double>(pair);
+			const double phase = ((pair % 2) == 0 ? 1.0 : -1.0) * swing * 0.5;
+			Part left = make_part(-0.55, 0.38, along, 0.45, 0.04, 0.04, leg);
+			Part right = make_part(0.55, 0.38, along, 0.45, 0.04, 0.04, leg);
+
+			left.pivot = {-0.15, 0.45, along};
+			right.pivot = {0.15, 0.45, along};
+			left.swing_z = 0.55;
+			right.swing_z = -0.55;
+			left.swing_y = phase;
+			right.swing_y = -phase;
+			emit_box(out, transform, left);
+			emit_box(out, transform, right);
+		}
+	}
+}
+
+bool EntityModel::is_modelled(uint32_t type) noexcept
+{
+	return (type == static_cast<uint32_t>(EntityState::Kind::ZOMBIE)
+		|| type == static_cast<uint32_t>(EntityState::Kind::CREEPER)
+		|| type == static_cast<uint32_t>(EntityState::Kind::SKELETON)
+		|| type == static_cast<uint32_t>(EntityState::Kind::SPIDER));
+}
+
+void EntityModel::build(std::vector<EntityModelVertex> &out,
+	const EntityState &state, double origin_x, double origin_y,
+	double origin_z, double time_seconds, float brightness)
+{
+	Transform transform;
+	const bool dead = state.action_state
+		== static_cast<uint32_t>(EntityState::ActionState::DEAD)
+		|| state.health <= 0;
+	const bool fusing = state.type == static_cast<uint32_t>(EntityState::Kind::CREEPER)
+		&& state.action_state == static_cast<uint32_t>(
+			EntityState::ActionState::ATTACKING);
+
+	if (!is_modelled(state.type))
+		return ;
+	transform.yaw_cos = std::cos(state.orientation_yaw);
+	transform.yaw_sin = std::sin(state.orientation_yaw);
+	transform.tilt_cos = dead ? 0.0 : 1.0;
+	transform.tilt_sin = dead ? -1.0 : 0.0;
+	/* The model is 2 blocks tall; the collision box is 1.8 for most mobs. */
+	transform.scale = state.type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
+		? 1.0 : 0.9;
+	transform.base_x = state.position_x - origin_x;
+	transform.base_y = state.position_y - origin_y;
+	transform.base_z = state.position_z - origin_z;
+	transform.brightness = std::max(0.0f, std::min(1.0f, brightness));
+	transform.flash = 0.0f;
+	if (fusing)
+	{
+		/* Swell and flash white while the fuse burns. */
+		const double pulse = 0.5 + 0.5 * std::sin(time_seconds * 22.0);
+
+		transform.scale *= 1.0 + 0.12 * pulse + 0.1;
+		transform.flash = static_cast<float>(pulse * 0.8);
+	}
+	switch (state.type)
+	{
+		case static_cast<uint32_t>(EntityState::Kind::ZOMBIE):
+			build_zombie(out, transform, state, time_seconds);
+			break ;
+		case static_cast<uint32_t>(EntityState::Kind::CREEPER):
+			build_creeper(out, transform, state, time_seconds);
+			break ;
+		case static_cast<uint32_t>(EntityState::Kind::SKELETON):
+			build_skeleton(out, transform, state, time_seconds);
+			break ;
+		default:
+			build_spider(out, transform, state, time_seconds);
+			break ;
+	}
+}

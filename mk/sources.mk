@@ -64,6 +64,7 @@ SRC = \
     src/validators/TerrainDeterminismValidator.cpp \
     src/validators/TerrainCaveValidator.cpp \
     src/validators/TerrainBiomeValidator.cpp \
+    src/validators/HostileMobValidator.cpp \
     src/validators/TerrainConfigValidator.cpp \
     src/validators/WorldRevisionValidator.cpp \
     src/validators/ItemCatalogValidator.cpp \
@@ -140,6 +141,8 @@ SRC = \
     src/entities/EntityState.cpp \
     src/entities/WorldEntityStore.cpp \
 	src/entities/WorldAnimalSimulation.cpp \
+	src/entities/HostileMobSimulation.cpp \
+	src/entities/EntityModel.cpp \
 	src/entities/WorldProjectileSimulation.cpp \
 	src/entities/WorldSpawnerStore.cpp \
     src/entities/WorldItemStore.cpp \
@@ -189,6 +192,7 @@ SRC = \
     src/gpur/GpuOverlayRenderer.cpp \
     src/gpur/GpuSkyRenderer.cpp \
     src/gpur/GpuHudRenderer.cpp \
+    src/gpur/GpuEntityRenderer.cpp \
     src/gpur/GpuWorldRenderer.cpp \
     src/gpur/GpuRenderer.cpp \
     src/font/BitmapFont.cpp \

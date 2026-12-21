@@ -455,6 +455,10 @@ class World
 	{
 		return (this->entity_store_);
 	}
+	const WorldEntityStore *entity_store() const noexcept
+	{
+		return (this->entity_store_);
+	}
 	WorldSpawnerStore *spawner_store() noexcept
 	{
 		return (this->spawner_store_);

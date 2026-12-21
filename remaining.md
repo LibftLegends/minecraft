@@ -52,7 +52,7 @@ Legend: Done / Partial / Missing / Not wired.
 | Ore clusters | Done | `voxel_place_ore_vein` with depth ranges and per-rule vein sizes. |
 | Flowers and mushrooms | Done | Red and yellow flowers, red and brown mushrooms. |
 | Procedural trees with per-tree variation | **Done** | Every tree is built from parameters drawn from its own seed: height, trunk girth (one by one or two by two), crown size and shape, leaf density, lean and branching. Oak, birch and thick big oaks (plains, hills), pines, redwoods up to 34 blocks, acacias with a bent trunk, swamp trees with roots and hanging leaves, palms, cacti. One-block jitter off the planting grid. The `biomes` validator checks the variety in a sequoia forest. |
-| Monsters that spawn and chase | **Missing** | Spawner store, entity store, loot catalog and animal simulation exist. `src/README.md` says "Mob AI … not implemented yet". No chase logic found. |
+| Monsters that spawn and chase | Done | `HostileMobSimulation` (zombie, creeper, skeleton, spider): spawn 20–38 blocks from the player in the dark underground and occasionally on the surface, capped at 12 nearby, despawn beyond ~88 blocks. Proximity aggro, chase with gravity, 1-block hops and swimming, melee/ranged attacks with line of sight and cooldown, creeper fuse and blast (no terrain damage). Blocky animated models drawn by `GpuEntityRenderer` (compile-checked; previewed with a CPU rasteriser). No day/night cycle yet, so no sunlight burning. Software renderer does not draw them. `--validate-hostile-mobs`. |
 | 3D clouds | **Missing** | Zero references in the codebase. |
 | Break, pick up and place blocks | Done | `BlockInteractor`, item store, pickup transaction, edit history with undo/redo. |
 | Persistent edits | Done | WVC1 per-world chunk store, plus the session snapshot. Verify crash-atomicity separately. |
@@ -101,7 +101,7 @@ The shaders total about 200 lines.
 | >= 4 concurrent players | **Not wired** | |
 | Players visible and animated | **Missing** | No player model, no walk or attack animation. |
 | Synced block edits | Partial | The protocol supports it. End-to-end is untested. |
-| Synced entities and monsters | Partial | `EntityUpdate` message exists. Monsters themselves are missing. |
+| Synced entities and monsters | Partial | `EntityUpdate` message exists. Monsters now exist locally in the entity store; multiplayer sync of them is unverified. |
 
 ### Interface
 

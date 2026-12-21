@@ -71,6 +71,11 @@ int ApplicationValidator::validate_biomes()
 	return (TerrainBiomeValidator().validate());
 }
 
+int ApplicationValidator::validate_hostile_mobs()
+{
+	return (HostileMobValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -214,6 +219,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] biomes failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] hostile-mobs: begin\n");
+	error_code = ApplicationValidator::validate_hostile_mobs();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] hostile-mobs failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");

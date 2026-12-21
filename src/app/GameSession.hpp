@@ -20,6 +20,7 @@
 #include "../../src/entities/WorldEntityStore.hpp"
 #include "../../src/entities/WorldSpawnerStore.hpp"
 #include "../../src/entities/WorldAnimalSimulation.hpp"
+#include "../../src/entities/HostileMobSimulation.hpp"
 #include "../../src/transactions/GameTransactionJournal.hpp"
 #include "../../src/transactions/WorldBoatTransferTransaction.hpp"
 #include "../../src/transactions/WorldFarmlandTransaction.hpp"
@@ -828,6 +829,7 @@ class GameSession
 	MinecraftRecipeCatalog recipe_catalog_;
 	WorldItemStore world_items_;
 	WorldEntityStore world_entities_;
+	HostileMobSimulation hostile_mobs_;
 	WorldSpawnerStore world_spawners_;
 	GameTransactionJournal transaction_journal_;
 	/* Serializes session actions, item identity moves, card state, and saves.

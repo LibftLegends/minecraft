@@ -10,7 +10,7 @@ ApplicationOptions::ApplicationOptions() : perf_test_mode(false),
 	validate_camera_interaction_mode(false),
 	validate_visible_distance_mode(false),
 	validate_voxel_determinism_mode(false), validate_world_scale_mode(false),
-	validate_caves_mode(false), validate_biomes_mode(false),
+	validate_caves_mode(false), validate_biomes_mode(false), validate_hostile_mobs_mode(false),
 	validate_voxel_configuration_mode(false),
 	validate_world_revision_mode(false),
 	validate_item_catalog_mode(false), validate_world_items_mode(false),
@@ -38,7 +38,7 @@ ApplicationOptions::ApplicationOptions(const ApplicationOptions &other) : perf_t
 	validate_camera_interaction_mode(false),
 	validate_visible_distance_mode(false),
 	validate_voxel_determinism_mode(false), validate_world_scale_mode(false),
-	validate_caves_mode(false), validate_biomes_mode(false),
+	validate_caves_mode(false), validate_biomes_mode(false), validate_hostile_mobs_mode(false),
 	validate_voxel_configuration_mode(false),
 	validate_world_revision_mode(false),
 	validate_item_catalog_mode(false), validate_world_items_mode(false),
@@ -83,6 +83,7 @@ ApplicationOptions &ApplicationOptions::operator=(const ApplicationOptions &othe
 		validate_world_scale_mode = other.validate_world_scale_mode;
 		validate_caves_mode = other.validate_caves_mode;
 		validate_biomes_mode = other.validate_biomes_mode;
+		validate_hostile_mobs_mode = other.validate_hostile_mobs_mode;
 		validate_voxel_configuration_mode = other.validate_voxel_configuration_mode;
 		validate_world_revision_mode = other.validate_world_revision_mode;
 		validate_item_catalog_mode = other.validate_item_catalog_mode;
@@ -142,6 +143,8 @@ int ApplicationOptions::parse(int argc, char **argv)
 			"--validate-world-scale");
 	validate_caves_mode = CommandLine::has_flag(argc, argv, "--validate-caves");
 	validate_biomes_mode = CommandLine::has_flag(argc, argv, "--validate-biomes");
+	validate_hostile_mobs_mode = CommandLine::has_flag(argc, argv,
+			"--validate-hostile-mobs");
 	validate_voxel_configuration_mode = CommandLine::has_flag(argc, argv,
 			"--validate-terrain-configuration");
 	validate_world_revision_mode = CommandLine::has_flag(argc, argv,

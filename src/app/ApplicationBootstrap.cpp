@@ -61,6 +61,8 @@ int ApplicationBootstrap::run_validators(const ApplicationOptions &options)
 		return (ApplicationValidator::validate_caves());
 	if (options.validate_biomes_mode)
 		return (ApplicationValidator::validate_biomes());
+	if (options.validate_hostile_mobs_mode)
+		return (ApplicationValidator::validate_hostile_mobs());
 	if (options.validate_voxel_configuration_mode)
 		return (ApplicationValidator::validate_voxel_configuration());
 	if (options.validate_world_revision_mode)

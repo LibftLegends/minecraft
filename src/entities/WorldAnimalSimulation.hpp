@@ -33,8 +33,8 @@ class WorldAnimalSimulation
 		uint64_t server_tick, bool *state_changed_out,
 		std::vector<WorldAnimalProductionEvent> *production_events_out
 			= nullptr,
-		std::vector<WorldHostileAttackEvent> *hostile_attacks_out = nullptr)
-		noexcept;
+		std::vector<WorldHostileAttackEvent> *hostile_attacks_out = nullptr,
+		bool simulate_hostiles = true) noexcept;
 };
 
 #endif

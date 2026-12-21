@@ -148,6 +148,8 @@ bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
 	cache_uniforms();
 	if (!_batch.initialize())
 		return (false);
+	if (!_entities.initialize(shader_dir))
+		return (false);
 	const TextureAtlas &cpu_atlas = TextureAtlas::instance();
 	_atlas.upload(cpu_atlas);
 	_atlas.fill_tile_uvs(cpu_atlas, _tile_uvs);
@@ -167,6 +169,7 @@ void GpuWorldRenderer::destroy()
 {
 	_atlas.destroy();
 	_batch.destroy();
+	_entities.destroy();
 	(void)_world_shader.destroy();
 	(void)_sky_shader.destroy();
 	(void)_crosshair_shader.destroy();
@@ -473,6 +476,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 		std::fprintf(stderr, "Analytics: GPU solid scope end failed (%d)\n",
 			analytics_error);
 	draw_player_shadow(camera, world, mvp);
+	_entities.render(camera, world, mvp);
 	analytics_error = RuntimeAnalytics::begin_scope(
 		RuntimeAnalyticsScope::GPU_WATER_FLUSH);
 	if (analytics_error != FT_ERR_SUCCESS)

@@ -1851,6 +1851,8 @@ void GameSession::reset_session_state()
 	full_pickup_inventory_revision_ = 0U;
 	full_pickup_entity_count_ = 0U;
 	processing_tick_accumulator_ = 0.0;
+	hostile_mobs_.reset(static_cast<uint64_t>(
+		std::chrono::steady_clock::now().time_since_epoch().count()));
 	shield_guard_active_ = false;
 	shield_guard_until_tick_ = 0U;
 	shield_guard_cooldown_until_tick_ = 0U;
@@ -11842,14 +11844,31 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		bool animal_state_changed = false;
 		std::vector<WorldAnimalProductionEvent> animal_production;
 		std::vector<WorldHostileAttackEvent> hostile_attacks;
+		/* Hostile mobs are simulated separately, by elapsed time rather than by
+		 * frame, so animals no longer move or attack on their behalf. */
 		const int32_t animal_result = WorldAnimalSimulation::tick(world_,
 			world_entities_, camera_.x, camera_.y, camera_.z,
 			world_.current_tick, &animal_state_changed, &animal_production,
-			&hostile_attacks);
+			&hostile_attacks, false);
 		if (animal_result != FT_ERR_SUCCESS)
 		{
 			error_code_ = animal_result;
 			return (Action::FAILED);
+		}
+		{
+			std::vector<WorldHostileAttackEvent> mob_attacks;
+			const int32_t hostile_result = hostile_mobs_.update(world_,
+				world_entities_, camera_.x, camera_.y, camera_.z,
+				delta_seconds, this->player_character_.get_hit_points() > 0
+				&& !world_.revision_barriers_active(), &mob_attacks);
+
+			if (hostile_result != FT_ERR_SUCCESS)
+			{
+				error_code_ = hostile_result;
+				return (Action::FAILED);
+			}
+			hostile_attacks.insert(hostile_attacks.end(), mob_attacks.begin(),
+				mob_attacks.end());
 		}
 		{
 			const RuntimeAnalyticsTimer projectile_timer(RuntimeAnalyticsScope::SIMULATION_PROJECTILES);
