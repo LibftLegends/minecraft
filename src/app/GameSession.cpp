@@ -2604,6 +2604,9 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
 			return (error_code_);
 		}
 	}
+    /* Sound output only for real play, never in headless runs. A missing
+     * device only means silence. */
+    (void)audio_.initialize(window.is_gpu_mode());
     if (window.is_gpu_mode() && window.get_gpu_window() && renderer.get_gpu_renderer() == nullptr)
     {
         error_code_ = renderer.initialize_gpu(window.get_gpu_window()->get_width(),
@@ -2792,6 +2795,7 @@ void GameSession::set_voxel_generation_config(const voxel_generation_config &con
 
 int32_t GameSession::stop()
 {
+	audio_.shutdown();
 	std::lock_guard<std::recursive_mutex> session_lock(
 		this->item_instance_transaction_mutex_);
 	if (this->active_)
@@ -12390,6 +12394,16 @@ void GameSession::update_camera_movement(double delta_seconds)
 	if (scope_error == FT_ERR_SUCCESS)
 		(void)RuntimeAnalytics::end_scope();
 	this->sync_player_character_location();
+	{
+		/* The listener's ears are the camera. */
+		ListenerState listener;
+
+		listener.x = this->camera_.x;
+		listener.y = this->camera_.y;
+		listener.z = this->camera_.z;
+		listener.yaw = this->camera_.yaw;
+		this->audio_.set_listener(listener);
+	}
 }
 
 int32_t GameSession::try_place_selected_inventory_block() noexcept

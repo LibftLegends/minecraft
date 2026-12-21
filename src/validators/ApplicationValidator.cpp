@@ -91,6 +91,11 @@ int ApplicationValidator::validate_player_movement()
 	return (PlayerMovementValidator().validate());
 }
 
+int ApplicationValidator::validate_audio()
+{
+	return (AudioValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -262,6 +267,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] player-movement failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] audio: begin\n");
+	error_code = ApplicationValidator::validate_audio();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] audio failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");

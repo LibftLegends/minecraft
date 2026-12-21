@@ -92,7 +92,7 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 |---|---|---|
 | Per-biome ambient music with crossfade | **Missing** | No audio code in `src/`. Libft DUMB has `dumb_sound` and `sound_clip`, unused. |
 | Footsteps, attack and swim sounds | **Missing** | |
-| Distance-based volume | **Missing** | |
+| Distance-based volume | **Done (engine)** | `src/audio/` is a software mixer (`AudioMixer`: 48 voices, loops, pitch, glide-limited gain and pan so nothing clicks, soft limiter) behind `AudioSystem`, which streams to the platform device through the new `ft_sound_device::start_stream()` (CoreAudio and ALSA; the device opens only for real play, never headless, and a missing device just means silence). `SpatialAudio` fades a positional sound to nothing at 48 blocks (full volume within 2) and pans it from the listener's yaw; the camera is the listener. Sound effects and music still have to be fed in (next rows). `--validate-audio` checks the mixer, fades, panning and limiter without a device. Streaming was run on this Mac with silent samples (real-time rate); ALSA was only compile-checked against stub headers. Windows has no streaming backend. Also fixed a Libft allocator bug that made Apple's audio queue crash on open. |
 
 ### Multiplayer
 

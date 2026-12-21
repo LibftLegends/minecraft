@@ -69,6 +69,8 @@ int ApplicationBootstrap::run_validators(const ApplicationOptions &options)
 		return (ApplicationValidator::validate_sky());
 	if (options.validate_player_movement_mode)
 		return (ApplicationValidator::validate_player_movement());
+	if (options.validate_audio_mode)
+		return (ApplicationValidator::validate_audio());
 	if (options.validate_voxel_configuration_mode)
 		return (ApplicationValidator::validate_voxel_configuration());
 	if (options.validate_world_revision_mode)

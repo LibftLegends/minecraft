@@ -69,6 +69,10 @@ SRC = \
     src/validators/CloudValidator.cpp \
     src/validators/SkyValidator.cpp \
     src/validators/PlayerMovementValidator.cpp \
+    src/validators/AudioValidator.cpp \
+    src/audio/AudioMixer.cpp \
+    src/audio/AudioSystem.cpp \
+    src/audio/SpatialAudio.cpp \
     src/validators/TerrainConfigValidator.cpp \
     src/validators/WorldRevisionValidator.cpp \
     src/validators/ItemCatalogValidator.cpp \
