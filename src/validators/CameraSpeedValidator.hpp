@@ -1,6 +1,8 @@
 #ifndef CAMERA_SPEED_VALIDATOR_HPP
 # define CAMERA_SPEED_VALIDATOR_HPP
 
+# include "../../src/movement/PlayerMovement.hpp"
+# include "../../src/movement/SprintTracker.hpp"
 # include "../../src/camera/Camera.hpp"
 # include "../../src/platform/InputReader.hpp"
 # include "../../src/validators/IValidator.hpp"

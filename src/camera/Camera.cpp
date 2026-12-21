@@ -4,7 +4,6 @@ const double Camera::MOUSE_SENSITIVITY = 0.0025;
 const double Camera::TURN_SPEED = 1.8;
 const double Camera::LOOK_SPEED = 1.2;
 const double Camera::PITCH_LIMIT = 1.5533430342749532;
-const double Camera::BOOST_MULTIPLIER = 20.0;
 const double Camera::INV_SQRT_2 = 0.7071067811865475;
 
 Camera::Camera() : x(0.0), y(0.0), z(0.0), yaw(0.0), pitch(0.0), speed(0.0),
@@ -64,7 +63,7 @@ void Camera::initialize()
 	this->z = 0.0;
 	this->yaw = 0.0;
 	this->pitch = 0.0;
-	this->speed = 4.0;
+	this->speed = WALK_SPEED;
 	this->vertical_velocity = 0.0;
 	this->on_ground = false;
 }
@@ -147,8 +146,11 @@ void Camera::apply_movement(const CameraInput &input, double delta_seconds)
 		local_x *= INV_SQRT_2;
 		local_z *= INV_SQRT_2;
 	}
-	current_speed = input.speed_boost ? this->speed
-		* BOOST_MULTIPLIER : this->speed;
+	current_speed = this->speed;
+	if (input.speed_boost)
+		current_speed *= FLY_MULTIPLIER;
+	else if (input.sprint)
+		current_speed *= SPRINT_MULTIPLIER;
 	distance = current_speed * delta_seconds;
 	yaw_cos = std::cos(this->yaw);
 	yaw_sin = std::sin(this->yaw);

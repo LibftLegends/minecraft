@@ -33,6 +33,8 @@ CameraInput InputReader::read_camera_input(bool boost_enabled)
 	input.look_up = false;
 	input.look_down = false;
 	input.speed_boost = boost_enabled;
+	input.sprint = false;
+	input.forward_pressed = (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_UP) == FT_TRUE);
 	input.jump_pressed = (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_JUMP) == FT_TRUE);
 	input.jump_held = (ft_dumb_control_is_down(FT_DUMB_CONTROL_JUMP) == FT_TRUE);
 	mouse_delta = ft_dumb_controls_mouse_delta();
@@ -54,6 +56,8 @@ CameraInput InputReader::empty_camera_input()
 	input.look_up = false;
 	input.look_down = false;
 	input.speed_boost = false;
+	input.sprint = false;
+	input.forward_pressed = false;
 	input.jump_pressed = false;
 	input.mouse_delta_x = 0.0;
 	input.mouse_delta_y = 0.0;

@@ -7,6 +7,13 @@
 class Camera
 {
   public:
+	/* Blocks per second. The subject asks for about one cube per second
+	 * walking, twice that sprinting, and twenty times the walking speed in
+	 * fly mode. */
+	static constexpr double WALK_SPEED = 1.0;
+	static constexpr double SPRINT_MULTIPLIER = 2.0;
+	static constexpr double FLY_MULTIPLIER = 20.0;
+
 	double x;
 	double y;
 	double z;
@@ -31,7 +38,6 @@ class Camera
 	static const double TURN_SPEED;
 	static const double LOOK_SPEED;
 	static const double PITCH_LIMIT;
-	static const double BOOST_MULTIPLIER;
 	static const double INV_SQRT_2;
 
 	static double clamp(double value, double minimum, double maximum);

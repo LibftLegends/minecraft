@@ -13,6 +13,8 @@ class CameraInput
 	bool look_up;
 	bool look_down;
 	bool speed_boost;
+	bool sprint;
+	bool forward_pressed;
 	bool jump_pressed;
 	bool jump_held;
 	double mouse_delta_x;

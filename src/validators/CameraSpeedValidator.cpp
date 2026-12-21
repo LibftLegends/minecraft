@@ -20,29 +20,108 @@ CameraSpeedValidator &CameraSpeedValidator::operator=(const CameraSpeedValidator
 	return (*this);
 }
 
+namespace
+{
+	static int fail(const char *message)
+	{
+		std::fprintf(stderr, "camera-speed: %s\n", message);
+		return (1);
+	}
+
+	/* Blocks covered walking forward for one second with the given input. */
+	static double distance_in_one_second(const CameraInput &input)
+	{
+		Camera camera;
+		double start_z;
+
+		camera.initialize();
+		start_z = camera.z;
+		camera.update(input, 1.0);
+		return (std::fabs(camera.z - start_z));
+	}
+
+	static int check_sprint_tracker()
+	{
+		SprintTracker tracker;
+		const double step = 1.0 / 60.0;
+
+		/* One tap and hold never sprints. */
+		if (tracker.update(true, true, step) || tracker.update(false, true, 1.0))
+			return (fail("a single press must not sprint"));
+		tracker.update(false, false, step);
+		/* A second press 0.2 s after the first starts the sprint... */
+		tracker.reset();
+		tracker.update(true, true, step);
+		tracker.update(false, false, 0.1);
+		tracker.update(false, false, 0.1);
+		if (!tracker.update(true, true, step))
+			return (fail("a quick double tap should sprint"));
+		/* ...which lasts while forward stays down and ends on release. */
+		if (!tracker.update(false, true, 2.0))
+			return (fail("the sprint should last while forward is held"));
+		if (tracker.update(false, false, step))
+			return (fail("releasing forward should end the sprint"));
+		/* A slow second press is just a new first press. */
+		tracker.reset();
+		tracker.update(true, true, step);
+		tracker.update(false, false, 0.2);
+		tracker.update(false, false, 0.3);
+		if (tracker.update(true, true, step))
+			return (fail("a slow second press must not sprint"));
+		/* Taps count only as presses: holding does not retrigger. */
+		tracker.reset();
+		tracker.update(true, true, step);
+		if (tracker.update(false, true, 0.1) || tracker.update(false, true, 0.1))
+			return (fail("holding forward must not sprint"));
+		return (0);
+	}
+}
+
 int CameraSpeedValidator::validate() const
 {
-	Camera camera;
 	CameraInput input;
-	double normal_start_z;
-	double normal_distance;
-	double boost_start_z;
-	double boost_distance;
+	double walk;
+	double sprint;
+	double fly;
 
-	camera.initialize();
 	input = InputReader::empty_camera_input();
 	input.move_forward = true;
-	normal_start_z = camera.z;
-	camera.update(input, 1.0);
-	normal_distance = std::fabs(camera.z - normal_start_z);
+	walk = distance_in_one_second(input);
+	input.sprint = true;
+	sprint = distance_in_one_second(input);
+	input.sprint = false;
 	input.speed_boost = true;
-	boost_start_z = camera.z;
-	camera.update(input, 1.0);
-	boost_distance = std::fabs(camera.z - boost_start_z);
-	std::printf("camera-speed: normal=%.3f boost=%.3f\n", normal_distance,
-		boost_distance);
-	if (std::fabs(normal_distance - camera.speed) > 0.05
-		|| std::fabs(boost_distance - (camera.speed * 20.0)) > 0.5)
+	fly = distance_in_one_second(input);
+	std::printf("camera-speed: walk=%.3f sprint=%.3f fly=%.3f blocks/s\n", walk,
+		sprint, fly);
+	/* The subject: about 1 cube/s walking, 2 sprinting, x20 flying. */
+	if (std::fabs(walk - 1.0) > 0.05)
+		return (fail("walking should cover about 1 block per second"));
+	if (std::fabs(sprint - 2.0) > 0.05)
+		return (fail("sprinting should cover about 2 blocks per second"));
+	if (std::fabs(fly - 20.0) > 0.5)
+		return (fail("fly mode should be 20 times the walking speed"));
+	/* Diagonal movement is not faster than straight movement. */
+	input = InputReader::empty_camera_input();
+	input.move_forward = true;
+	input.move_right = true;
+	if (distance_in_one_second(input) > walk + 0.05)
+		return (fail("diagonal movement is faster than straight movement"));
+	/* The real player path agrees with the camera: sprint and water. */
+	{
+		Camera camera;
+		CameraInput plain = InputReader::empty_camera_input();
+		CameraInput running = InputReader::empty_camera_input();
+
+		camera.initialize();
+		running.sprint = true;
+		if (std::fabs(PlayerMovement::effective_speed(camera, plain, 1.0) - 1.0) > 1e-9
+			|| std::fabs(PlayerMovement::effective_speed(camera, running, 1.0) - 2.0) > 1e-9
+			|| std::fabs(PlayerMovement::effective_speed(camera, running, 0.5) - 1.0) > 1e-9)
+			return (fail("the player movement speeds differ from the camera speeds"));
+	}
+	if (check_sprint_tracker() != 0)
 		return (1);
+	std::printf("camera-speed: ok walk, sprint, fly speed, double-tap sprint\n");
 	return (0);
 }

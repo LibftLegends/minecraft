@@ -81,7 +81,7 @@ Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin
 | Requirement | Status | Notes |
 |---|---|---|
 | WASD, jump, mouse look | Done | |
-| Walk about 1 cube/s, sprint about 2 cubes/s | **Missing** | There's one base speed (4.0) with a x20 `speed_boost`, which is the old ft_vox behavior. |
+| Walk about 1 cube/s, sprint about 2 cubes/s | **Done** | `Camera::WALK_SPEED` is 1.0 block/s (it was 4.0). Sprint is 2x, started by double-tapping forward (`SprintTracker`, 0.35 s window, lasts until forward is released) since the Libft controls have no sprint key. Water still halves it. `--validate-camera-speed` checks 1, 2 and 20 blocks/s through `Camera::update`, that `PlayerMovement::effective_speed` agrees, and the double-tap rules. Hostile mobs now outrun a walking player (zombie 1.6) but not a sprinting one (2.0). |
 | Toggleable fly mode (x20 speed) | **Missing** | No fly flag found. The x20 boost is not a toggle. |
 | Gravity and block collisions | Done | `PlayerMovement`, `src/physics/`. |
 | Swim and dive | Partial | Water acceleration exists. Diving and slowed underwater movement are not confirmed. |

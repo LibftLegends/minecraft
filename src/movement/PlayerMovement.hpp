@@ -47,6 +47,11 @@ class PlayerMovement
 		double delta_seconds, bool in_water);
 
   public:
+	/* Blocks per second the player covers with the given input: walking,
+	 * sprinting or the fly-mode boost, scaled by `speed_scale` (0.5 in water). */
+	static double effective_speed(const Camera &camera, const CameraInput &input,
+		double speed_scale);
+
 	PlayerMovement();
 	PlayerMovement(const PlayerMovement &other);
 	~PlayerMovement();

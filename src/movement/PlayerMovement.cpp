@@ -172,6 +172,19 @@ PlayerMovement::LocalDirection PlayerMovement::local_direction_from_input(
 	return (direction);
 }
 
+double PlayerMovement::effective_speed(const Camera &camera,
+	const CameraInput &input, double speed_scale)
+{
+	double	speed;
+
+	speed = camera.speed * speed_scale;
+	if (input.speed_boost == true)
+		speed = speed * Camera::FLY_MULTIPLIER;
+	else if (input.sprint == true)
+		speed = speed * Camera::SPRINT_MULTIPLIER;
+	return (speed);
+}
+
 PlayerMovement::MovementDelta PlayerMovement::camera_horizontal_delta(
 	const Camera &camera, const CameraInput &input, double delta_seconds,
 	double speed_scale)
@@ -188,9 +201,7 @@ PlayerMovement::MovementDelta PlayerMovement::camera_horizontal_delta(
 	if (delta_seconds <= 0.0)
 		return (delta);
 	direction = local_direction_from_input(input);
-	speed = camera.speed * speed_scale;
-	if (input.speed_boost == true)
-		speed = speed * 20.0;
+	speed = effective_speed(camera, input, speed_scale);
 	distance = speed * delta_seconds;
 	yaw_cos = std::cos(camera.yaw);
 	yaw_sin = std::sin(camera.yaw);

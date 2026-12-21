@@ -1836,6 +1836,7 @@ void GameSession::reset_session_state()
 	entity_state_.clear();
 	active_render_distance_ = Settings::instance().render_distance();
 	boost_enabled_ = false;
+	sprint_tracker_.reset();
 	selected_block_id_ = VOXEL_GENERATOR_DIRT_BLOCK;
 	pending_primary_presses_ = 0U;
 	remesh_only_frames_ = 0U;
@@ -2572,6 +2573,7 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
      * startup and can make the loading screen appear hung. */
     active_render_distance_ = WorldCoordinates::MIN_RENDER_DISTANCE;
     boost_enabled_ = false;
+    sprint_tracker_.reset();
     revision_preview_visible_ = false;
     render_debug_frame_ = 0U;
     cached_ram_mb_ = 0U;
@@ -12370,7 +12372,9 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 
 void GameSession::update_camera_movement(double delta_seconds)
 {
-	const CameraInput input = InputReader::read_camera_input(this->boost_enabled_);
+	CameraInput input = InputReader::read_camera_input(this->boost_enabled_);
+	input.sprint = this->sprint_tracker_.update(input.forward_pressed,
+			input.move_forward, delta_seconds);
 	const int32_t scope_error = RuntimeAnalytics::begin_scope(
 		RuntimeAnalyticsScope::PLAYER_MOTION);
 	PlayerController::update_player_vertical_motion(&this->camera_, input,
