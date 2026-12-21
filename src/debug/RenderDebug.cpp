@@ -1,4 +1,6 @@
 #include "../../src/debug/RenderDebug.hpp"
+#include <algorithm>
+#include <cstring>
 
 RenderDebug::RenderDebug() : fps(0.0), frame_ms(0.0), visible_chunks(0),
 	visible_triangles(0U), visible_cubes(0U), loaded_chunks(0), render_distance(0), selected_block_id(0U), ram_mb(0U),
@@ -72,6 +74,10 @@ RenderDebug &RenderDebug::operator=(const RenderDebug &other)
 		revision_selected_count = other.revision_selected_count;
 		revision_transition_count = other.revision_transition_count;
 		revision_unchanged_count = other.revision_unchanged_count;
+		statistics_visible = other.statistics_visible;
+		player_list_visible = other.player_list_visible;
+		player_line_count = other.player_line_count;
+		std::memcpy(player_lines, other.player_lines, sizeof(player_lines));
 	}
 	return (*this);
 }
@@ -108,4 +114,8 @@ void RenderDebug::clear()
 	revision_selected_count = 0U;
 	revision_transition_count = 0U;
 	revision_unchanged_count = 0U;
+	statistics_visible = true;
+	player_list_visible = false;
+	player_line_count = 0U;
+	std::memset(player_lines, 0, sizeof(player_lines));
 }

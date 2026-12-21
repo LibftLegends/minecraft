@@ -1837,6 +1837,8 @@ void GameSession::reset_session_state()
 	active_render_distance_ = Settings::instance().render_distance();
 	boost_enabled_ = false;
 	sprint_tracker_.reset();
+	player_roster_.reset("PLAYER");
+	player_list_visible_ = false;
 	audio_.stop_music();
 	music_biome_valid_ = false;
 	selected_block_id_ = VOXEL_GENERATOR_DIRT_BLOCK;
@@ -2576,6 +2578,8 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     active_render_distance_ = WorldCoordinates::MIN_RENDER_DISTANCE;
     boost_enabled_ = false;
     sprint_tracker_.reset();
+    player_roster_.reset("PLAYER");
+    player_list_visible_ = false;
     audio_.stop_music();
     music_biome_valid_ = false;
     revision_preview_visible_ = false;
@@ -11355,6 +11359,9 @@ GameSession::Action GameSession::handle_navigation()
 	 * chunks. */
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_SETTINGS) == FT_TRUE)
 		Settings::instance().set_fps_overlay(!Settings::instance().fps_overlay());
+	/* Tab shows or hides the list of connected players. */
+	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_PLAYER_LIST) == FT_TRUE)
+		player_list_visible_ = !player_list_visible_;
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BOOST) == FT_TRUE)
 	{
 		boost_enabled_ = !boost_enabled_;
@@ -12765,6 +12772,20 @@ void GameSession::build_render_debug(VoxelRenderer &renderer)
         render_debug_.visible_triangles = drawn.triangles;
         render_debug_.visible_cubes = drawn.cubes;
     }
+    render_debug_.statistics_visible = Settings::instance().fps_overlay();
+    render_debug_.player_list_visible = player_list_visible_;
+    render_debug_.player_line_count = 0U;
+    if (player_list_visible_)
+    {
+        char lines[PlayerRoster::MAXIMUM_PLAYERS + 1U][PlayerRoster::LINE_LENGTH];
+        const std::size_t written = player_roster_.format_lines(lines,
+            PlayerRoster::MAXIMUM_PLAYERS + 1U);
+
+        for (std::size_t index = 0; index < written; ++index)
+            std::snprintf(render_debug_.player_lines[index],
+                sizeof(render_debug_.player_lines[index]), "%s", lines[index]);
+        render_debug_.player_line_count = static_cast<uint32_t>(written);
+    }
     render_debug_.loaded_chunks = world_.loaded_chunk_count;
     render_debug_.render_distance = world_.active_render_distance;
     render_debug_.selected_block_id = selected_block_id_;
@@ -13565,7 +13586,8 @@ void GameSession::render(ApplicationWindow &window, VoxelRenderer &renderer,
         return;
     }
     const bool debug_enabled = with_overlay
-        && (Settings::instance().fps_overlay() || revision_preview_visible_
+        && (Settings::instance().fps_overlay() || player_list_visible_
+			|| revision_preview_visible_
 			|| world_.revision_barriers_active());
     if (!debug_enabled)
     {

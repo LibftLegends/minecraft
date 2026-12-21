@@ -9,7 +9,7 @@
 #include <chrono>
 
 const int VoxelRenderer::OVERLAY_W = 512;
-const int VoxelRenderer::OVERLAY_H = 440;
+const int VoxelRenderer::OVERLAY_H = 640;
 
 VoxelRenderer::VoxelRenderer()
 {

@@ -274,9 +274,20 @@ void DebugOverlayRenderer::draw_debug_overlay(ft_render_framebuffer &framebuffer
 	/* +~2mm extra spacing between each overlay line */
 	x = 12;
 	line = 0;
-	draw_overlay_perf(framebuffer, debug, x, line, lh, scale);
-	draw_overlay_world(framebuffer, debug, x, line, lh, scale);
-	draw_overlay_camera(framebuffer, debug, x, line, lh, scale);
-	draw_overlay_info(framebuffer, debug, x, line, lh, scale);
+	if (debug->statistics_visible)
+	{
+		draw_overlay_perf(framebuffer, debug, x, line, lh, scale);
+		draw_overlay_world(framebuffer, debug, x, line, lh, scale);
+		draw_overlay_camera(framebuffer, debug, x, line, lh, scale);
+		draw_overlay_info(framebuffer, debug, x, line, lh, scale);
+	}
+	if (debug->player_list_visible)
+	{
+		/* A gap, then the list of connected players. */
+		if (line > 0)
+			line += 1;
+		for (uint32_t index = 0; index < debug->player_line_count && index < 17U; ++index)
+			draw_line(framebuffer, x, line, lh, debug->player_lines[index], scale);
+	}
 	draw_revision_preview(framebuffer, debug);
 }

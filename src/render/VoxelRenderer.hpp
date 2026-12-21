@@ -40,7 +40,7 @@ class VoxelRenderer
 
   private:
 
-	uint32_t _debug_overlay_buf[512 * 440] = {};
+	uint32_t _debug_overlay_buf[512 * 640] = {};
 	ft_render_framebuffer _debug_overlay_fb;
 	uint64_t _overlay_frame;
 	bool _gpu_debug_overlay_valid;

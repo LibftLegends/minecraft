@@ -3,8 +3,10 @@
 #include "../../src/debug/RenderDebug.hpp"
 #include "../../src/font/FontRenderer.hpp"
 #include "../../src/meshes/MeshStats.hpp"
+#include "../../src/player/PlayerRoster.hpp"
 #include "../../src/render/VoxelRenderer.hpp"
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 InterfaceValidator::InterfaceValidator()
@@ -169,12 +171,103 @@ namespace
 			return (fail("the triangle and cube counters are not drawn"));
 		return (0);
 	}
+
+	static int check_roster()
+	{
+		PlayerRoster roster;
+		char lines[PlayerRoster::MAXIMUM_PLAYERS + 1U][PlayerRoster::LINE_LENGTH];
+		std::size_t written;
+
+		roster.reset("ALEX");
+		if (roster.count() != 1U || !roster.entry(0).local
+			|| std::strcmp(roster.entry(0).name, "ALEX") != 0)
+			return (fail("a new roster is not just the local player"));
+		/* Remote players follow, in join order, with their ping. */
+		if (!roster.add(7U, "STEVE", 31) || !roster.add(9U, "KAI", 120) || roster.count() != 3U)
+			return (fail("players cannot join the roster"));
+		if (std::strcmp(roster.entry(1).name, "STEVE") != 0
+			|| std::strcmp(roster.entry(2).name, "KAI") != 0)
+			return (fail("the roster is not in join order"));
+		if (roster.add(0U, "IMPOSTOR", 1))
+			return (fail("a remote player took the local player's id"));
+		/* Joining twice updates instead of duplicating. */
+		roster.add(7U, "STEVE2", 44);
+		if (roster.count() != 3U || std::strcmp(roster.entry(1).name, "STEVE2") != 0
+			|| roster.entry(1).ping_ms != 44)
+			return (fail("a repeated join duplicates the player"));
+		if (!roster.update_ping(9U, 77) || roster.entry(2).ping_ms != 77 || roster.update_ping(99U, 1))
+			return (fail("ping updates are wrong"));
+		written = roster.format_lines(lines, PlayerRoster::MAXIMUM_PLAYERS + 1U);
+		if (written != 4U || std::strcmp(lines[0], "PLAYERS  3/16") != 0
+			|| std::strcmp(lines[1], "ALEX (YOU)") != 0 || std::strcmp(lines[2], "STEVE2  44 MS") != 0
+			|| std::strcmp(lines[3], "KAI  77 MS") != 0)
+			return (fail("the roster text is wrong"));
+		/* Leaving closes the gap; the local player cannot leave. */
+		if (!roster.remove(7U) || roster.count() != 2U || std::strcmp(roster.entry(1).name, "KAI") != 0
+			|| roster.remove(7U) || roster.remove(0U))
+			return (fail("players cannot leave the roster correctly"));
+		/* The list has a limit. */
+		for (uint32_t id = 100U; id < 140U; ++id)
+			roster.add(id, "FILL", 5);
+		if (roster.count() != PlayerRoster::MAXIMUM_PLAYERS)
+			return (fail("the roster does not stop at its limit"));
+		if (roster.format_lines(lines, 3U) != 3U)
+			return (fail("the roster text ignores the line limit"));
+		return (0);
+	}
+
+	static int check_player_list_overlay()
+	{
+		std::vector<uint32_t> pixels(static_cast<std::size_t>(VoxelRenderer::OVERLAY_W)
+			* static_cast<std::size_t>(VoxelRenderer::OVERLAY_H));
+		std::vector<uint32_t> other_pixels(pixels.size());
+		RenderDebug debug;
+		PlayerRoster roster;
+		char lines[PlayerRoster::MAXIMUM_PLAYERS + 1U][PlayerRoster::LINE_LENGTH];
+		int statistics_only;
+		int list_only;
+		int both;
+
+		FontRenderer::instance().load(22.0f);
+		debug.fps = 60.0;
+		debug.visible_triangles = 1000U;
+		roster.reset("ALEX");
+		roster.add(2U, "STEVE", 20);
+		roster.add(3U, "KAI", 90);
+		debug.player_line_count = static_cast<uint32_t>(roster.format_lines(lines, 17U));
+		for (uint32_t index = 0; index < debug.player_line_count; ++index)
+			std::snprintf(debug.player_lines[index], sizeof(debug.player_lines[index]), "%s", lines[index]);
+		/* Hidden: nothing of the list is drawn. */
+		debug.player_list_visible = false;
+		statistics_only = overlay_bottom_row(debug, pixels);
+		overlay_bottom_row(debug, other_pixels);
+		/* On its own, the list sits at the top and is short. */
+		debug.statistics_visible = false;
+		debug.player_list_visible = true;
+		list_only = overlay_bottom_row(debug, other_pixels);
+		if (list_only < 40 || list_only > 12 + 24 * 5)
+			return (fail("the player list on its own is the wrong size"));
+		/* With the statistics, it goes below them. */
+		debug.statistics_visible = true;
+		both = overlay_bottom_row(debug, other_pixels);
+		if (both <= statistics_only + 40 || both >= VoxelRenderer::OVERLAY_H - 4)
+			return (fail("the player list does not fit below the statistics"));
+		/* Different players draw a different list. */
+		debug.player_line_count = 1U;
+		overlay_bottom_row(debug, pixels);
+		debug.player_line_count = 4U;
+		overlay_bottom_row(debug, other_pixels);
+		if (pixels == other_pixels)
+			return (fail("the player names are not drawn"));
+		return (0);
+	}
 }
 
 int InterfaceValidator::validate() const
 {
-	if (check_mesh_stats() != 0 || check_overlay() != 0)
+	if (check_mesh_stats() != 0 || check_overlay() != 0 || check_roster() != 0
+		|| check_player_list_overlay() != 0)
 		return (1);
-	std::printf("interface: ok triangle and cube counts, statistics overlay\n");
+	std::printf("interface: ok triangle and cube counts, statistics overlay, player list\n");
 	return (0);
 }

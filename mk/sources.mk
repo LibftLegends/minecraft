@@ -40,6 +40,7 @@ SRC = \
     src/player/PlayerController.cpp \
     src/movement/PlayerMovement.cpp \
     src/movement/SprintTracker.cpp \
+    src/player/PlayerRoster.cpp \
     src/physics/PlayerGeometry.cpp \
     src/physics/PlayerGround.cpp \
     src/physics/PlayerCollision.cpp \

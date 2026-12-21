@@ -47,6 +47,11 @@ class RenderDebug
 	uint32_t revision_selected_count;
 	uint32_t revision_transition_count;
 	uint32_t revision_unchanged_count;
+	/* The statistics block and the player list are shown independently. */
+	bool statistics_visible = true;
+	bool player_list_visible = false;
+	uint32_t player_line_count = 0U;
+	char player_lines[17][40] = {};
 
 	RenderDebug();
 	RenderDebug(const RenderDebug &other);

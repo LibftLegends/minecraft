@@ -6,6 +6,7 @@
 #include "../../src/movement/SprintTracker.hpp"
 #include "../../src/audio/AudioSystem.hpp"
 #include "../../src/audio/GameAudio.hpp"
+#include "../../src/player/PlayerRoster.hpp"
 #include "../../src/world/World.hpp"
 #include "../../src/world/WorldSaveCatalog.hpp"
 #include "../../src/world/WorldRevisionServer.hpp"
@@ -952,6 +953,8 @@ class GameSession
     SprintTracker sprint_tracker_;
     AudioSystem audio_;
     GameAudio game_audio_;
+    PlayerRoster player_roster_;
+    bool player_list_visible_ = false;
     uint32_t music_biome_ = 0U;
     int32_t music_biome_x_ = 0;
     int32_t music_biome_z_ = 0;
