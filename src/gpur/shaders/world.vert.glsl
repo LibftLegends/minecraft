@@ -12,6 +12,7 @@ out vec2 v_uv_tile;
 out float v_shade;
 out float v_light;
 out float v_view_distance;
+out vec3 v_relative_position;
 flat out uint v_block_id;
 flat out uint v_face;
 
@@ -44,6 +45,7 @@ void main()
 {
     vec3 relative_position = a_position + u_chunk_offset;
     v_view_distance = length(relative_position);
+    v_relative_position = relative_position;
     gl_Position = u_mvp * vec4(relative_position, 1.0);
     v_uv_tile = vec2(a_texcoord);
     v_shade = face_shade(FACE_NORMAL[min(a_face, 5u)]);

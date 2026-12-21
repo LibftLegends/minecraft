@@ -12,6 +12,7 @@
 # include "../../src/gpur/GpuEntityRenderer.hpp"
 # include "../../src/gpur/GpuGeometryBatch.hpp"
 # include "../../src/gpur/GpuMvpBuilder.hpp"
+# include "../../src/gpur/GpuSceneDepth.hpp"
 # include "../../src/gpur/GpuTextureAtlas.hpp"
 # include "../../src/world/World.hpp"
 # include "../../Libft/Modules/Voxel/voxel_shadow.hpp"
@@ -46,6 +47,7 @@ class GpuWorldRenderer
 	GpuGeometryBatch _batch;
 	GpuEntityRenderer _entities;
 	GpuCloudRenderer _clouds;
+	GpuSceneDepth _scene_depth;
 
 	GLuint _sky_vao;
 	GLuint _crosshair_vao;
@@ -89,7 +91,19 @@ class GpuWorldRenderer
 		GLint daylight = -1;
 		GLint twilight = -1;
 	};
+	struct WaterUniforms
+	{
+		GLint scene_depth = -1;
+		GLint viewport = -1;
+		GLint near_far = -1;
+		GLint time = -1;
+		GLint wave_origin = -1;
+		GLint sky_zenith = -1;
+		GLint sky_horizon = -1;
+	};
+	WaterUniforms _water_uniforms;
 	SkyUniforms _sky_uniforms;
+	bool _debug_capture_done = false;
 	GLint _u_fog_color = -1;
 	GLint _u_sun_dir = -1;
 	GLint _u_daylight = -1;
@@ -107,6 +121,8 @@ class GpuWorldRenderer
 	void upload_atlas_uniforms();
 	void update_crosshair_geometry();
 	void draw_sky(const Camera &camera);
+	void prepare_water_pass(const Camera &camera, float far_z);
+	void capture_debug_frame();
 	void draw_crosshair() const;
 	void draw_player_shadow(const Camera &camera, const World &world,
 		const float *mvp);

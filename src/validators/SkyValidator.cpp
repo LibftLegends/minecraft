@@ -213,9 +213,42 @@ int SkyValidator::validate() const
 			}
 		}
 	}
+	/* Depth linearisation inverts the projection: a point at view distance z
+	 * lands on a window depth that maps back to z. */
+	{
+		const float near_z = 0.08f;
+		const float far_z = 324.0f;
+		const float distances[6] = {0.1f, 1.0f, 8.0f, 60.0f, 200.0f, 320.0f};
+		Camera camera;
+		float mvp[16];
+
+		camera.x = 0.0;
+		camera.y = 0.0;
+		camera.z = 0.0;
+		camera.yaw = 0.0;
+		camera.pitch = 0.0;
+		GpuMvpBuilder::build(mvp, camera, 1920, 1080, near_z, far_z);
+		for (int index = 0; index < 6; ++index)
+		{
+			/* A point straight ahead (+Z is forward). */
+			const float clip_z = mvp[10] * distances[index] + mvp[14];
+			const float clip_w = mvp[11] * distances[index];
+			const float depth = (clip_z / clip_w) * 0.5f + 0.5f;
+			const float restored = GpuMvpBuilder::linearize_depth(depth, near_z, far_z);
+
+			if (depth < 0.0f || depth > 1.0f
+				|| std::fabs(restored - distances[index]) > distances[index] * 0.01f)
+			{
+				std::fprintf(stderr, "sky: depth %.3f restored as %.3f (expected %.3f)\n",
+					static_cast<double>(depth), static_cast<double>(restored),
+					static_cast<double>(distances[index]));
+				return (1);
+			}
+		}
+	}
 	if (check_basis(0.0, 0.0) != 0 || check_basis(1.3, 0.4) != 0
 		|| check_basis(-2.0, -0.7) != 0 || check_basis(3.0, 1.2) != 0)
 		return (1);
-	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, camera basis\n");
+	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, camera basis\n");
 	return (0);
 }

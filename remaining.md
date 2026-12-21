@@ -68,11 +68,13 @@ The shaders total about 200 lines.
 | Shadows | **Missing** | `shadow.frag` is only a blob under entities. No shadow map. |
 | SSAO | **Missing** | Zero references. |
 | Far fog | **Done** | The world shader (terrain and water) and the entity shader blend to the atmosphere's fog colour, the horizon colour of the sky, from 55% to 96% of the render distance, so the edge of the loaded chunks never shows and the fog follows the time of day. Clouds dim and warm with the day. `--validate-sky` checks the fog range and colours; GLSL syntax-checked with `glslc`. Not seen on a real GPU yet. |
-| Transparent water | Partial | Water is flat color with alpha 0.6 (block id 8). No refraction or depth tint. |
+| Transparent water | **Done** | The flat alpha 0.6 is gone. `GpuSceneDepth` copies the depth buffer after the opaque pass and the water shader measures how much water each view ray crosses: shallow water is clear and turquoise, deep water absorbs to dark blue and turns opaque. Animated wave normals (four sines that tile every 64 blocks, so they stay exact far from the origin), Schlick fresnel reflecting the sky colours, and a sun glint. Also fixes a bug where the water flushed with the shadow or entity shader still bound. No refraction offset. `--validate-sky` checks the depth linearisation against the real projection; GLSL syntax-checked with `glslc`. The game was launched once and the shaders compiled, linked and drew terrain, sky and fog, but the water itself has not been looked at. |
 | Sky shader | **Done** | `GpuAtmosphere` models a 20 minute day (sun path, daylight, twilight, zenith and horizon colours, fog colour). The sky fragment shader rebuilds each pixel's world-space view direction from the camera basis (`GpuMvpBuilder::view_basis`) and draws a zenith to horizon gradient, a sun disc and halo, a warm sunrise and sunset glow, a moon and stars. The night also darkens the world's sky light (`u_sky_darkening`, up to 11 levels). `FT_VOX_DAY_FRACTION=0..1` pins the time of day. Shader maths was checked with a CPU port and rendered at several times of day; GLSL syntax-checked with `glslc`. `--validate-sky`. |
 | Underwater visuals | **Missing** | A `tint` shader exists, but I found no underwater filter or reduced-visibility fog. |
 | Runs at 1080p+, no resolution reduction | Unverified | Check the window and framebuffer setup. |
 | >= 25 FPS floor | Unverified | Re-measure after adding the effects above. |
+
+Debug aids in the GPU renderer, all inert unless set: `FT_VOX_DAY_FRACTION` (pin the time of day), `FT_VOX_VIEW="dx,dy,dz,yaw,pitch"` (render from an offset viewpoint) and `FT_VOX_CAPTURE_PATH` with `FT_VOX_CAPTURE_SECONDS` (write one frame to a PPM). A `--auto-start` session ends by itself after about ten seconds, so keep the capture delay short.
 
 ### Camera and movement
 

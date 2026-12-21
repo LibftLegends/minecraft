@@ -3,6 +3,7 @@ in vec2 v_uv_tile;
 in float v_shade;
 in float v_light;
 in float v_view_distance;
+in vec3 v_relative_position;
 flat in uint v_block_id;
 flat in uint v_face;
 
@@ -15,7 +16,75 @@ uniform vec3 u_fog_color;
 // Distance where fog starts and where it is total.
 uniform vec2 u_fog_range;
 
+// Water: the depth of the opaque scene, the sky for reflections, and waves.
+uniform sampler2D u_scene_depth;
+uniform vec2 u_viewport;
+uniform vec2 u_near_far;
+uniform float u_time;
+uniform vec2 u_wave_origin;
+uniform vec3 u_sky_zenith;
+uniform vec3 u_sky_horizon;
+uniform vec3 u_sun_dir;
+uniform float u_daylight;
+
 out vec4 frag_color;
+
+float linear_depth(float depth)
+{
+    float ndc = depth * 2.0 - 1.0;
+    return 2.0 * u_near_far.x * u_near_far.y
+        / ((u_near_far.y + u_near_far.x) - ndc * (u_near_far.y - u_near_far.x));
+}
+
+// Slope of the water surface: four travelling sine waves whose wave vectors
+// are whole multiples of 2*pi/64, so the pattern tiles seamlessly when the
+// position is taken modulo 64 blocks (which keeps floats exact far away).
+vec2 wave_slope(vec2 p, float t)
+{
+    const float K = 6.28318531 / 64.0;
+    const float S = 6.28318531 / 60.0;
+    vec2 slope = vec2(0.0);
+    slope += vec2(3.0, 1.0) * cos(K * dot(p, vec2(3.0, 1.0)) + S * 5.0 * t) * 0.35;
+    slope += vec2(-2.0, 4.0) * cos(K * dot(p, vec2(-2.0, 4.0)) + S * 7.0 * t) * 0.25;
+    slope += vec2(7.0, -3.0) * cos(K * dot(p, vec2(7.0, -3.0)) + S * 9.0 * t) * 0.15;
+    slope += vec2(-5.0, -6.0) * cos(K * dot(p, vec2(-5.0, -6.0)) + S * 11.0 * t) * 0.10;
+    return slope * K * 0.9;
+}
+
+// Seen through a transparent surface: the further the scene behind the water,
+// the more of the light is absorbed and replaced by the water's own colour;
+// glancing views and the sun reflect the sky.
+vec4 shade_water(float light)
+{
+    vec3 view_dir = -normalize(v_relative_position);
+    vec3 normal = vec3(0.0, 1.0, 0.0);
+    if (v_face == 3u)
+    {
+        vec2 slope = wave_slope(v_relative_position.xz + u_wave_origin, u_time);
+        normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+    }
+    float facing = clamp(dot(normal, view_dir), 0.0, 1.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    vec3 reflected_dir = reflect(-view_dir, normal);
+    vec3 reflected = mix(u_sky_horizon, u_sky_zenith,
+        pow(clamp(reflected_dir.y, 0.0, 1.0), 0.55));
+    float glint = pow(max(dot(reflected_dir, u_sun_dir), 0.0), 400.0)
+        * u_daylight * 3.0;
+
+    // How much water the view ray crosses before hitting the scene behind.
+    vec2 uv = gl_FragCoord.xy / u_viewport;
+    float scene_z = linear_depth(texture(u_scene_depth, uv).r);
+    float water_z = max(linear_depth(gl_FragCoord.z), 0.001);
+    float thickness = max(scene_z - water_z, 0.0) * v_view_distance / water_z;
+    thickness = min(thickness, 48.0);
+    float opacity = 1.0 - exp(-thickness * 0.16);
+
+    vec3 shallow = vec3(0.16, 0.52, 0.62);
+    vec3 deep = vec3(0.02, 0.17, 0.30);
+    vec3 body = mix(shallow, deep, smoothstep(0.0, 12.0, thickness)) * v_shade * light;
+    vec3 color = mix(body, reflected, fresnel) + vec3(glint);
+    return vec4(color, clamp(max(opacity, fresnel), 0.22, 0.96));
+}
 
 vec4 apply_fog(vec4 color)
 {
@@ -30,7 +99,7 @@ void main()
     float light = v_light;
     if (bid == 8u)
     {
-        frag_color = apply_fog(vec4(vec3(0.1, 0.45, 0.85) * v_shade * light, 0.6));
+        frag_color = apply_fog(shade_water(light));
         return;
     }
     if (u_atlas_loaded == 1)

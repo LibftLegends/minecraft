@@ -1,6 +1,9 @@
 #include "../../src/gpur/GpuWorldRenderer.hpp"
 #include "../../src/diagnostics/RuntimeAnalytics.hpp"
+#include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 GpuWorldRenderer::GpuWorldRenderer() : _sky_vao(0), _crosshair_vao(0),
 	_crosshair_vbo(0), _shadow_vao(0), _shadow_vbo(0), _barrier_vao(0),
@@ -95,6 +98,13 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_sky_darkening = _world_shader.uniform("u_sky_darkening");
 	_u_fog_color = _world_shader.uniform("u_fog_color");
 	_u_sun_dir = _world_shader.uniform("u_sun_dir");
+	_water_uniforms.scene_depth = _world_shader.uniform("u_scene_depth");
+	_water_uniforms.viewport = _world_shader.uniform("u_viewport");
+	_water_uniforms.near_far = _world_shader.uniform("u_near_far");
+	_water_uniforms.time = _world_shader.uniform("u_time");
+	_water_uniforms.wave_origin = _world_shader.uniform("u_wave_origin");
+	_water_uniforms.sky_zenith = _world_shader.uniform("u_sky_zenith");
+	_water_uniforms.sky_horizon = _world_shader.uniform("u_sky_horizon");
 	_u_daylight = _world_shader.uniform("u_daylight");
 	_u_fog_range = _world_shader.uniform("u_fog_range");
 	_u_sky_size = _sky_shader.uniform("u_sky_size");
@@ -172,6 +182,8 @@ bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
 	upload_atlas_uniforms();
 	_width = width;
 	_height = height;
+	if (!_scene_depth.initialize(width, height))
+		return (false);
 	update_crosshair_geometry();
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LESS);
@@ -185,6 +197,7 @@ void GpuWorldRenderer::destroy()
 	_atlas.destroy();
 	_batch.destroy();
 	_entities.destroy();
+	_scene_depth.destroy();
 	_clouds.destroy();
 	(void)_world_shader.destroy();
 	(void)_sky_shader.destroy();
@@ -221,6 +234,7 @@ void GpuWorldRenderer::resize(int width, int height)
 		return ;
 	_width = width;
 	_height = height;
+	_scene_depth.resize(width, height);
 	update_crosshair_geometry();
 }
 
@@ -240,6 +254,67 @@ void GpuWorldRenderer::update_crosshair_geometry()
 			* sizeof(float)), nullptr);
 	glEnableVertexAttribArray(0);
 	glBindVertexArray(0);
+}
+
+/* Debugging aid: with FT_VOX_CAPTURE_PATH set, write the rendered world to a
+ * PPM file once FT_VOX_CAPTURE_SECONDS (default 10) have passed, so the real
+ * GL output can be inspected without a screenshot tool. */
+void GpuWorldRenderer::capture_debug_frame()
+{
+	const char *path = std::getenv("FT_VOX_CAPTURE_PATH");
+	const char *delay = std::getenv("FT_VOX_CAPTURE_SECONDS");
+	const double seconds = std::chrono::duration<double>(
+		std::chrono::steady_clock::now() - _clock_start).count();
+
+	if (_debug_capture_done || path == nullptr || path[0] == '\0')
+		return ;
+	if (seconds < (delay != nullptr ? std::atof(delay) : 10.0))
+		return ;
+	_debug_capture_done = true;
+	std::vector<unsigned char> pixels(static_cast<size_t>(_width)
+		* static_cast<size_t>(_height) * 3U);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadBuffer(GL_BACK);
+	glReadPixels(0, 0, _width, _height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+	FILE *file = std::fopen(path, "wb");
+	if (file == nullptr)
+		return ;
+	std::fprintf(file, "P6\n%d %d\n255\n", _width, _height);
+	/* OpenGL rows run bottom to top. */
+	for (int row = _height - 1; row >= 0; --row)
+		std::fwrite(pixels.data() + static_cast<size_t>(row)
+			* static_cast<size_t>(_width) * 3U, 1,
+			static_cast<size_t>(_width) * 3U, file);
+	std::fclose(file);
+	std::fprintf(stderr, "Captured %dx%d frame to %s\n", _width, _height, path);
+}
+
+void GpuWorldRenderer::prepare_water_pass(const Camera &camera, float far_z)
+{
+	const double seconds = std::chrono::duration<double>(
+		std::chrono::steady_clock::now() - _clock_start).count();
+	double wave_x = std::fmod(camera.x, 64.0);
+	double wave_z = std::fmod(camera.z, 64.0);
+
+	if (wave_x < 0.0)
+		wave_x += 64.0;
+	if (wave_z < 0.0)
+		wave_z += 64.0;
+	/* The water shades itself from how far away the scene behind it is, so
+	 * give it a copy of the depth buffer as the opaque geometry left it. */
+	_scene_depth.capture();
+	_scene_depth.bind(1);
+	/* The shadow and entity passes leave their own programs bound. */
+	_world_shader.use();
+	glUniform1i(_water_uniforms.scene_depth, 1);
+	glUniform2f(_water_uniforms.viewport, static_cast<float>(_width),
+		static_cast<float>(_height));
+	glUniform2f(_water_uniforms.near_far, 0.08f, far_z);
+	glUniform1f(_water_uniforms.time, static_cast<float>(std::fmod(seconds, 60.0)));
+	glUniform2f(_water_uniforms.wave_origin, static_cast<float>(wave_x),
+		static_cast<float>(wave_z));
+	glUniform3fv(_water_uniforms.sky_zenith, 1, _atmosphere.zenith_color);
+	glUniform3fv(_water_uniforms.sky_horizon, 1, _atmosphere.horizon_color);
 }
 
 void GpuWorldRenderer::draw_sky(const Camera &camera)
@@ -447,8 +522,30 @@ void GpuWorldRenderer::draw_revision_barriers(const Camera &camera,
 	glBindVertexArray(0);
 }
 
-void GpuWorldRenderer::render(const Camera &camera, const World &world)
+/* Debugging aid: FT_VOX_VIEW="dx,dy,dz,yaw,pitch" renders from a point offset
+ * from the real camera and looking in the given direction. */
+static Camera gpu_debug_view(const Camera &camera)
 {
+	const char *spec = std::getenv("FT_VOX_VIEW");
+	Camera view = camera;
+	double values[5];
+
+	if (spec == nullptr || spec[0] == '\0')
+		return (view);
+	if (std::sscanf(spec, "%lf,%lf,%lf,%lf,%lf", &values[0], &values[1],
+			&values[2], &values[3], &values[4]) != 5)
+		return (view);
+	view.x += values[0];
+	view.y += values[1];
+	view.z += values[2];
+	view.yaw = values[3];
+	view.pitch = values[4];
+	return (view);
+}
+
+void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
+{
+	const Camera camera = gpu_debug_view(input_camera);
 	float	mvp[16];
 	float	far_z;
 	int32_t analytics_error;
@@ -525,6 +622,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU water scope start failed (%d)\n",
 			analytics_error);
+	prepare_water_pass(camera, far_z);
 	_batch.flush_water(0, _u_mvp, _u_chunk_offset, mvp, camera, _atlas);
 #if defined(DEBUG)
 	if (!startup_render_reported)
@@ -541,6 +639,7 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 	_clouds.render(camera, mvp, cloud_tint);
 	draw_revision_barriers(camera, world, mvp);
 	draw_crosshair();
+	capture_debug_frame();
 }
 
 size_t GpuWorldRenderer::gpu_bytes() const
