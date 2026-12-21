@@ -66,6 +66,7 @@ SRC = \
     src/validators/TerrainBiomeValidator.cpp \
     src/validators/HostileMobValidator.cpp \
     src/validators/CloudValidator.cpp \
+    src/validators/SkyValidator.cpp \
     src/validators/TerrainConfigValidator.cpp \
     src/validators/WorldRevisionValidator.cpp \
     src/validators/ItemCatalogValidator.cpp \
@@ -194,6 +195,7 @@ SRC = \
     src/gpur/GpuSkyRenderer.cpp \
     src/gpur/GpuHudRenderer.cpp \
     src/gpur/CloudField.cpp \
+    src/gpur/GpuAtmosphere.cpp \
     src/gpur/GpuCloudRenderer.cpp \
     src/gpur/GpuEntityRenderer.cpp \
     src/gpur/GpuWorldRenderer.cpp \

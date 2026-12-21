@@ -94,6 +94,15 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_fallback = _world_shader.uniform("u_fallback_colors");
 	_u_sky_darkening = _world_shader.uniform("u_sky_darkening");
 	_u_sky_size = _sky_shader.uniform("u_sky_size");
+	_sky_uniforms.cam_right = _sky_shader.uniform("u_cam_right");
+	_sky_uniforms.cam_up = _sky_shader.uniform("u_cam_up");
+	_sky_uniforms.cam_forward = _sky_shader.uniform("u_cam_forward");
+	_sky_uniforms.tan_extent = _sky_shader.uniform("u_tan_extent");
+	_sky_uniforms.sun_dir = _sky_shader.uniform("u_sun_dir");
+	_sky_uniforms.zenith_color = _sky_shader.uniform("u_zenith_color");
+	_sky_uniforms.horizon_color = _sky_shader.uniform("u_horizon_color");
+	_sky_uniforms.daylight = _sky_shader.uniform("u_daylight");
+	_sky_uniforms.twilight = _sky_shader.uniform("u_twilight");
 	_u_crosshair_color = _crosshair_shader.uniform("u_overlay_color");
 	_u_shadow_mvp = _shadow_shader.uniform("u_mvp");
 	_u_shadow_center = _shadow_shader.uniform("u_shadow_center");
@@ -229,11 +238,27 @@ void GpuWorldRenderer::update_crosshair_geometry()
 	glBindVertexArray(0);
 }
 
-void GpuWorldRenderer::draw_sky() const
+void GpuWorldRenderer::draw_sky(const Camera &camera)
 {
+	float right[3];
+	float up[3];
+	float forward[3];
+	float tan_extent[2];
+
+	GpuMvpBuilder::view_basis(right, up, forward, tan_extent, camera, _width,
+		_height);
 	_sky_shader.use();
 	glUniform2f(_u_sky_size, static_cast<float>(_width),
 		static_cast<float>(_height));
+	glUniform3fv(_sky_uniforms.cam_right, 1, right);
+	glUniform3fv(_sky_uniforms.cam_up, 1, up);
+	glUniform3fv(_sky_uniforms.cam_forward, 1, forward);
+	glUniform2fv(_sky_uniforms.tan_extent, 1, tan_extent);
+	glUniform3fv(_sky_uniforms.sun_dir, 1, _atmosphere.sun_direction);
+	glUniform3fv(_sky_uniforms.zenith_color, 1, _atmosphere.zenith_color);
+	glUniform3fv(_sky_uniforms.horizon_color, 1, _atmosphere.horizon_color);
+	glUniform1f(_sky_uniforms.daylight, _atmosphere.daylight);
+	glUniform1f(_sky_uniforms.twilight, _atmosphere.twilight);
 	glBindVertexArray(_sky_vao);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glBindVertexArray(0);
@@ -434,7 +459,12 @@ void GpuWorldRenderer::render(const Camera &camera, const World &world)
 			analytics_error);
 	glViewport(0, 0, _width, _height);
 	glClear(GL_DEPTH_BUFFER_BIT);
-	draw_sky();
+	_atmosphere = GpuAtmosphere::state_at(GpuAtmosphere::day_fraction_at(
+				std::chrono::duration<double>(std::chrono::steady_clock::now()
+					- _clock_start).count()));
+	_world_shader.use();
+	glUniform1i(_u_sky_darkening, _atmosphere.sky_darkening);
+	draw_sky(camera);
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU clear scope end failed (%d)\n",

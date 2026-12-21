@@ -69,7 +69,7 @@ The shaders total about 200 lines.
 | SSAO | **Missing** | Zero references. |
 | Far fog | **Missing** | Zero references. |
 | Transparent water | Partial | Water is flat color with alpha 0.6 (block id 8). No refraction or depth tint. |
-| Sky shader | Partial | Flat two-color gradient. No sun, no day/night. |
+| Sky shader | **Done** | `GpuAtmosphere` models a 20 minute day (sun path, daylight, twilight, zenith and horizon colours, fog colour). The sky fragment shader rebuilds each pixel's world-space view direction from the camera basis (`GpuMvpBuilder::view_basis`) and draws a zenith to horizon gradient, a sun disc and halo, a warm sunrise and sunset glow, a moon and stars. The night also darkens the world's sky light (`u_sky_darkening`, up to 11 levels). `FT_VOX_DAY_FRACTION=0..1` pins the time of day. Shader maths was checked with a CPU port and rendered at several times of day; GLSL syntax-checked with `glslc`. `--validate-sky`. |
 | Underwater visuals | **Missing** | A `tint` shader exists, but I found no underwater filter or reduced-visibility fog. |
 | Runs at 1080p+, no resolution reduction | Unverified | Check the window and framebuffer setup. |
 | >= 25 FPS floor | Unverified | Re-measure after adding the effects above. |

@@ -27,6 +27,14 @@ class GpuMvpBuilder
 	static void split_origin(float whole[3], float fraction[3],
 		const Camera &camera);
 
+	/* The camera's right, up and forward directions in world space, and the
+	 * half-extent of the view plane one unit ahead of it (tan of half the
+	 * field of view on each axis). A fragment at normalised device
+	 * coordinates (x, y) looks along forward + right * x * tan_x
+	 * + up * y * tan_y. Used to draw direction-dependent things (the sky). */
+	static void view_basis(float right[3], float up[3], float forward[3],
+		float tan_extent[2], const Camera &camera, int width, int height);
+
   private:
 	static const float FOV_X;
 	static const float HEIGHT_SCALE;

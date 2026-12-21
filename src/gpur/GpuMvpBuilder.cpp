@@ -106,6 +106,25 @@ void GpuMvpBuilder::multiply(float out[16], const float proj[16],
 		}
 }
 
+void GpuMvpBuilder::view_basis(float right[3], float up[3], float forward[3],
+	float tan_extent[2], const Camera &camera, int width, int height)
+{
+	float	view[16];
+	float	proj[16];
+
+	view_matrix(view, camera);
+	proj_matrix(proj, width, height, 0.08f, 1000.0f);
+	/* The view matrix is a pure rotation: its rows are the camera axes. */
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		right[axis] = view[axis * 4 + 0];
+		up[axis] = view[axis * 4 + 1];
+		forward[axis] = view[axis * 4 + 2];
+	}
+	tan_extent[0] = 1.0f / proj[0];
+	tan_extent[1] = 1.0f / proj[5];
+}
+
 void GpuMvpBuilder::build(float out[16], const Camera &camera, int width,
 	int height, float near_z, float far_z)
 {

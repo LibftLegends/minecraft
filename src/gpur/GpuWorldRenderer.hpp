@@ -7,6 +7,7 @@
 # include "../../src/assets/TextureAtlas.hpp"
 # include "../../src/camera/Camera.hpp"
 # include "../../src/gpur/GlslLoader.hpp"
+# include "../../src/gpur/GpuAtmosphere.hpp"
 # include "../../src/gpur/GpuCloudRenderer.hpp"
 # include "../../src/gpur/GpuEntityRenderer.hpp"
 # include "../../src/gpur/GpuGeometryBatch.hpp"
@@ -15,6 +16,7 @@
 # include "../../src/world/World.hpp"
 # include "../../Libft/Modules/Voxel/voxel_shadow.hpp"
 # include "../ft_vox.hpp"
+# include <chrono>
 # include <vector>
 
 class GpuWorldRenderer
@@ -75,6 +77,22 @@ class GpuWorldRenderer
 	GLint _u_barrier_mvp;
 	GLint _u_barrier_origin_whole;
 	GLint _u_barrier_origin_fraction;
+	struct SkyUniforms
+	{
+		GLint cam_right = -1;
+		GLint cam_up = -1;
+		GLint cam_forward = -1;
+		GLint tan_extent = -1;
+		GLint sun_dir = -1;
+		GLint zenith_color = -1;
+		GLint horizon_color = -1;
+		GLint daylight = -1;
+		GLint twilight = -1;
+	};
+	SkyUniforms _sky_uniforms;
+	AtmosphereState _atmosphere = GpuAtmosphere::state_at(0.25);
+	std::chrono::steady_clock::time_point _clock_start
+		= std::chrono::steady_clock::now();
 	uint64_t _barrier_selection_revision;
 	bool _barrier_geometry_valid;
 	std::vector<float> _barrier_vertices;
@@ -83,7 +101,7 @@ class GpuWorldRenderer
 	void cache_uniforms();
 	void upload_atlas_uniforms();
 	void update_crosshair_geometry();
-	void draw_sky() const;
+	void draw_sky(const Camera &camera);
 	void draw_crosshair() const;
 	void draw_player_shadow(const Camera &camera, const World &world,
 		const float *mvp);

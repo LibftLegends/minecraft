@@ -81,6 +81,11 @@ int ApplicationValidator::validate_clouds()
 	return (CloudValidator().validate());
 }
 
+int ApplicationValidator::validate_sky()
+{
+	return (SkyValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -238,6 +243,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] clouds failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] sky: begin\n");
+	error_code = ApplicationValidator::validate_sky();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] sky failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");
