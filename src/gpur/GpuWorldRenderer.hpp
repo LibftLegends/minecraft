@@ -13,6 +13,7 @@
 # include "../../src/gpur/GpuGeometryBatch.hpp"
 # include "../../src/gpur/GpuMvpBuilder.hpp"
 # include "../../src/gpur/GpuSceneDepth.hpp"
+# include "../../src/gpur/GpuShadowMap.hpp"
 # include "../../src/gpur/GpuTextureAtlas.hpp"
 # include "../../src/world/World.hpp"
 # include "../../Libft/Modules/Voxel/voxel_shadow.hpp"
@@ -50,6 +51,13 @@ class GpuWorldRenderer
 	GpuEntityRenderer _entities;
 	GpuCloudRenderer _clouds;
 	GpuSceneDepth _scene_depth;
+	GpuShadowMap _shadow_map;
+	ft_gpu_shader _shadow_map_shader;
+	GLint _u_sm_mvp = -1;
+	GLint _u_sm_offset = -1;
+	GLint _u_shadow_map_sampler = -1;
+	GLint _u_shadow_matrix = -1;
+	GLint _u_shadow_params = -1;
 
 	GLuint _sky_vao;
 	GLuint _crosshair_vao;
@@ -126,6 +134,7 @@ class GpuWorldRenderer
 	void draw_sky(const Camera &camera);
 	void prepare_water_pass(const Camera &camera, float far_z);
 	void capture_debug_frame();
+	void render_shadow_map(const Camera &camera);
 	void draw_crosshair() const;
 	void draw_player_shadow(const Camera &camera, const World &world,
 		const float *mvp);

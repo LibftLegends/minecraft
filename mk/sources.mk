@@ -199,6 +199,7 @@ SRC = \
     src/gpur/GpuCloudRenderer.cpp \
     src/gpur/GpuEntityRenderer.cpp \
     src/gpur/GpuSceneDepth.cpp \
+    src/gpur/GpuShadowMap.cpp \
     src/gpur/GpuWorldRenderer.cpp \
     src/gpur/GpuRenderer.cpp \
     src/font/BitmapFont.cpp \

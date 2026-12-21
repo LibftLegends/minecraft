@@ -272,3 +272,13 @@ int32_t GpuChunkMesh::diagnostics_max_y() const
 	return (_uploaded_max_y);
 }
 #endif
+
+int32_t GpuChunkMesh::uploaded_chunk_x() const
+{
+	return (_uploaded_chunk_x);
+}
+
+int32_t GpuChunkMesh::uploaded_chunk_z() const
+{
+	return (_uploaded_chunk_z);
+}

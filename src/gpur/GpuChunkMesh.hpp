@@ -46,6 +46,8 @@ class GpuChunkMesh
 		uint64_t voxel_revision) const;
 	bool uploaded_coordinates_match(int32_t chunk_x, int32_t chunk_z) const;
 	uint64_t uploaded_revision() const;
+	int32_t uploaded_chunk_x() const;
+	int32_t uploaded_chunk_z() const;
 	uint64_t uploaded_voxel_revision() const;
 	size_t gpu_bytes() const;
 #if defined(LIBFT_ENABLE_ANALYTICS)

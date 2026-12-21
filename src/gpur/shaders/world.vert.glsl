@@ -9,7 +9,9 @@ uniform mat4 u_mvp;
 uniform vec3 u_chunk_offset;
 
 out vec2 v_uv_tile;
-out float v_shade;
+out float v_ambient;
+out float v_sun;
+flat out vec3 v_face_normal;
 out float v_light;
 out float v_view_distance;
 out vec3 v_relative_position;
@@ -28,17 +30,18 @@ uniform int u_sky_darkening;
 uniform vec3 u_sun_dir;
 uniform float u_daylight;
 
-// Mirrors GpuAtmosphere::face_shade: ambient that favours upward faces, the
-// sun's direct light by day and a faint moonlight at night.
-float face_shade(vec3 normal)
+// Mirrors GpuAtmosphere::face_shade, split in two so the fragment shader can
+// remove the sun's part where the ground is in shadow: ambient light that
+// favours upward faces (dimmer at night, plus a faint moonlight) and the
+// sun's direct light.
+void face_light(vec3 normal, out float ambient, out float sun_light)
 {
     float sun = dot(normal, u_sun_dir);
     float sun_term = max(sun, 0.0) * u_daylight;
     float moon_term = max(-sun, 0.0) * (1.0 - u_daylight);
-    float ambient = 0.58 + 0.12 * (normal.y * 0.5 + 0.5);
-    float shade = ambient * (0.5 + 0.5 * u_daylight) + 0.38 * sun_term
+    ambient = (0.58 + 0.12 * (normal.y * 0.5 + 0.5)) * (0.5 + 0.5 * u_daylight)
         + 0.08 * moon_term;
-    return min(shade, 1.0);
+    sun_light = 0.38 * sun_term;
 }
 
 void main()
@@ -48,7 +51,9 @@ void main()
     v_relative_position = relative_position;
     gl_Position = u_mvp * vec4(relative_position, 1.0);
     v_uv_tile = vec2(a_texcoord);
-    v_shade = face_shade(FACE_NORMAL[min(a_face, 5u)]);
+    vec3 normal = FACE_NORMAL[min(a_face, 5u)];
+    v_face_normal = normal;
+    face_light(normal, v_ambient, v_sun);
     v_block_id = a_block_id;
     v_face = a_face;
     uint sky = a_packed_light & 15u;

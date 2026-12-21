@@ -2,6 +2,7 @@
 #include "../../src/camera/Camera.hpp"
 #include "../../src/gpur/GpuAtmosphere.hpp"
 #include "../../src/gpur/GpuMvpBuilder.hpp"
+#include "../../src/gpur/GpuShadowMap.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -51,6 +52,92 @@ namespace
 				|| state.horizon_color[channel] > 1.0f
 				|| state.fog_color[channel] < 0.0f || state.fog_color[channel] > 1.0f)
 				return (fail("colour out of range"));
+		}
+		return (0);
+	}
+
+	/* Projects a camera-relative point with a column-major matrix. */
+	static void project(const float matrix[16], double x, double y, double z,
+		double out[3])
+	{
+		for (int row = 0; row < 3; ++row)
+			out[row] = matrix[0 * 4 + row] * x + matrix[1 * 4 + row] * y
+				+ matrix[2 * 4 + row] * z + matrix[3 * 4 + row];
+	}
+
+	static int check_shadow_map()
+	{
+		const double resolution = static_cast<double>(GpuShadowMap::RESOLUTION);
+		const double texel_ndc = 2.0 / resolution;
+		const AtmosphereState suns[3] = {GpuAtmosphere::state_at(0.25),
+			GpuAtmosphere::state_at(0.1), GpuAtmosphere::state_at(0.4)};
+
+		for (int index = 0; index < 3; ++index)
+		{
+			const float *sun = suns[index].sun_direction;
+			float matrix_a[16];
+			float matrix_b[16];
+			double result[3];
+			double other[3];
+
+			GpuShadowMap::build_matrix(matrix_a, 1234567.25, 80.5, -7654321.75, sun);
+			/* The camera itself sits at the middle of the map. */
+			project(matrix_a, 0.0, 0.0, 0.0, result);
+			if (std::fabs(result[0]) > texel_ndc || std::fabs(result[1]) > texel_ndc
+				|| std::fabs(result[2]) > 1e-6)
+				return (fail("the shadow map is not centred on the camera"));
+			/* Ground within 60 blocks is covered; 100 blocks sideways is not. */
+			for (int step = 0; step < 16; ++step)
+			{
+				const double angle = static_cast<double>(step) * 0.3927;
+
+				project(matrix_a, 60.0 * std::cos(angle), -1.5, 60.0 * std::sin(angle), result);
+				if (std::fabs(result[0]) >= 1.0 || std::fabs(result[1]) >= 1.0
+					|| std::fabs(result[2]) >= 1.0)
+					return (fail("ground near the camera is outside the shadow map"));
+			}
+			/* The matrix rows hold the light's right axis divided by the
+			 * extent, so this lands 1.3 extents to the side. */
+			project(matrix_a, matrix_a[0] * GpuShadowMap::EXTENT * GpuShadowMap::EXTENT * 1.3,
+				matrix_a[4] * GpuShadowMap::EXTENT * GpuShadowMap::EXTENT * 1.3,
+				matrix_a[8] * GpuShadowMap::EXTENT * GpuShadowMap::EXTENT * 1.3, result);
+			if (std::fabs(result[0]) <= 1.0)
+				return (fail("a point beyond the map edge is inside it"));
+			/* Depth grows away from the sun. */
+			project(matrix_a, sun[0] * 40.0, sun[1] * 40.0, sun[2] * 40.0, result);
+			project(matrix_a, -sun[0] * 40.0, -sun[1] * 40.0, -sun[2] * 40.0, other);
+			if (result[2] >= other[2])
+				return (fail("shadow depth should grow away from the sun"));
+			/* No shimmering: a fixed world point keeps its place inside a
+			 * texel while the camera moves, whatever the camera offset. */
+			for (int shift = 1; shift <= 12; ++shift)
+			{
+				const double cam_x = 1234567.25 + static_cast<double>(shift) * 3.37;
+				const double cam_z = -7654321.75 - static_cast<double>(shift) * 1.91;
+				const double world[3] = {1234600.5, 71.25, -7654300.5};
+				double a[3];
+				double b[3];
+				double frac_a;
+				double frac_b;
+
+				GpuShadowMap::build_matrix(matrix_a, 1234567.25, 80.5, -7654321.75, sun);
+				GpuShadowMap::build_matrix(matrix_b, cam_x, 80.5, cam_z, sun);
+				project(matrix_a, world[0] - 1234567.25, world[1] - 80.5, world[2] + 7654321.75, a);
+				project(matrix_b, world[0] - cam_x, world[1] - 80.5, world[2] - cam_z, b);
+				for (int axis = 0; axis < 2; ++axis)
+				{
+					frac_a = (a[axis] * 0.5 + 0.5) * resolution;
+					frac_b = (b[axis] * 0.5 + 0.5) * resolution;
+					frac_a -= std::floor(frac_a);
+					frac_b -= std::floor(frac_b);
+					double difference = std::fabs(frac_a - frac_b);
+
+					if (difference > 0.5)
+						difference = 1.0 - difference;
+					if (difference > 0.05)
+						return (fail("shadow edges shimmer as the camera moves"));
+				}
+			}
 		}
 		return (0);
 	}
@@ -260,9 +347,11 @@ int SkyValidator::validate() const
 		if (night_water.color[2] >= day_water.color[2] * 0.4f)
 			return (fail("underwater fog should darken at night"));
 	}
+	if (check_shadow_map() != 0)
+		return (1);
 	if (check_basis(0.0, 0.0) != 0 || check_basis(1.3, 0.4) != 0
 		|| check_basis(-2.0, -0.7) != 0 || check_basis(3.0, 1.2) != 0)
 		return (1);
-	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, underwater fog, camera basis\n");
+	std::printf("sky: ok sun path, day and night, twilight, periodic day, fog, face shading, depth linearisation, underwater fog, shadow map, camera basis\n");
 	return (0);
 }

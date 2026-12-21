@@ -1,6 +1,8 @@
 #version 330 core
 in vec2 v_uv_tile;
-in float v_shade;
+in float v_ambient;
+in float v_sun;
+flat in vec3 v_face_normal;
 in float v_light;
 in float v_view_distance;
 in vec3 v_relative_position;
@@ -26,6 +28,12 @@ uniform vec3 u_sky_zenith;
 uniform vec3 u_sky_horizon;
 uniform vec3 u_sun_dir;
 uniform float u_daylight;
+
+// Sun shadow map: matrix from camera-relative positions to light clip space,
+// and (enabled, texel size in blocks, fade distance, 1 / resolution).
+uniform sampler2DShadow u_shadow_map;
+uniform mat4 u_shadow_matrix;
+uniform vec4 u_shadow_params;
 
 out vec4 frag_color;
 
@@ -54,7 +62,29 @@ vec2 wave_slope(vec2 p, float t)
 // Seen through a transparent surface: the further the scene behind the water,
 // the more of the light is absorbed and replaced by the water's own colour;
 // glancing views and the sun reflect the sky.
-vec4 shade_water(float light)
+// Fraction of the sun that reaches this point (1 = fully lit). Looks the
+// point up in the shadow map with a 3x3 filter, pushed out along the face
+// normal so a surface does not shadow itself.
+float shadow_visibility()
+{
+    if (u_shadow_params.x < 0.5)
+        return 1.0;
+    vec3 biased = v_relative_position + v_face_normal * (u_shadow_params.y * 1.6);
+    vec3 clip = (u_shadow_matrix * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
+    if (clip.x < 0.0 || clip.x > 1.0 || clip.y < 0.0 || clip.y > 1.0 || clip.z > 1.0)
+        return 1.0;
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            lit += texture(u_shadow_map, vec3(clip.xy + vec2(x, y) * u_shadow_params.w,
+                clip.z - 0.0004));
+    lit /= 9.0;
+    float fade = 1.0 - smoothstep(u_shadow_params.z * 0.7, u_shadow_params.z,
+        length(v_relative_position.xz));
+    return mix(1.0, lit, fade);
+}
+
+vec4 shade_water(float light, float v_shade)
 {
     vec3 view_dir = -normalize(v_relative_position);
     vec3 normal = vec3(0.0, 1.0, 0.0);
@@ -102,9 +132,10 @@ void main()
     float light = v_light;
     if (bid == 8u)
     {
-        frag_color = apply_fog(shade_water(light));
+        frag_color = apply_fog(shade_water(light, min(v_ambient + v_sun, 1.0)));
         return;
     }
+    float v_shade = min(v_ambient + v_sun * shadow_visibility(), 1.0);
     if (u_atlas_loaded == 1)
     {
         vec4 region = u_tile_uvs[bid * 6u + fid];

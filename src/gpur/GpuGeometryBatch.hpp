@@ -30,6 +30,11 @@ class GpuGeometryBatch
 	void flush_solid(GLuint world_shader_prog, GLint u_mvp,
 		GLint u_chunk_offset, const float mvp[16], const Camera &camera,
 		GpuTextureAtlas &atlas);
+	/* Draws the solid geometry of every uploaded chunk within `max_distance`
+	 * blocks of the camera, not only the chunks in view: a hill behind the
+	 * player still shades the ground in front. */
+	void flush_shadow_casters(GLint u_mvp, GLint u_chunk_offset,
+		const float matrix[16], const Camera &camera, double max_distance);
 	void flush_water(GLuint world_shader_prog, GLint u_mvp,
 		GLint u_chunk_offset, const float mvp[16], const Camera &camera,
 		GpuTextureAtlas &atlas);

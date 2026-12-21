@@ -923,3 +923,32 @@ bool GpuGeometryBatch::uploaded_identity_matches(int32_t slot,
 	return (_chunk_meshes[slot].identity_matches(revision, chunk_x,
 		chunk_z, voxel_revision));
 }
+
+void GpuGeometryBatch::flush_shadow_casters(GLint u_mvp, GLint u_chunk_offset,
+	const float matrix[16], const Camera &camera, double max_distance)
+{
+	float	chunk_offset[3];
+	const double half = static_cast<double>(GAME_VOXEL_CHUNK_WIDTH) * 0.5;
+
+	glUniformMatrix4fv(u_mvp, 1, GL_FALSE, matrix);
+	for (int32_t slot = 0; slot < WorldCoordinates::CHUNK_COUNT; ++slot)
+	{
+		const GpuChunkMesh &mesh = _chunk_meshes[slot];
+		const double world_x = static_cast<double>(mesh.uploaded_chunk_x())
+			* static_cast<double>(GAME_VOXEL_CHUNK_WIDTH);
+		const double world_z = static_cast<double>(mesh.uploaded_chunk_z())
+			* static_cast<double>(GAME_VOXEL_CHUNK_DEPTH);
+		const double delta_x = world_x + half - camera.x;
+		const double delta_z = world_z + half - camera.z;
+
+		if (!mesh.has_uploaded_geometry() || !mesh.has_solid_geometry())
+			continue ;
+		if (delta_x * delta_x + delta_z * delta_z > max_distance * max_distance)
+			continue ;
+		GpuMvpBuilder::relative_offset(chunk_offset, world_x, 0.0, world_z,
+			camera);
+		glUniform3fv(u_chunk_offset, 1, chunk_offset);
+		mesh.draw_solid();
+	}
+	glBindVertexArray(0);
+}

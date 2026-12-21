@@ -67,6 +67,8 @@ bool GpuWorldRenderer::compile_shaders(const std::string &d)
 	const std::string cross_frag = d + "overlay.frag.glsl";
 	const std::string shadow_vert = d + "shadow.vert.glsl";
 	const std::string shadow_frag = d + "shadow.frag.glsl";
+	const std::string shadow_map_vert = d + "shadowmap.vert.glsl";
+	const std::string shadow_map_frag = d + "shadowmap.frag.glsl";
 	const std::string barrier_vert = d + "barrier.vert.glsl";
 	const std::string barrier_frag = d + "barrier.frag.glsl";
 	if (!compile_shader_from_file(_world_shader, world_vert.c_str(),
@@ -80,6 +82,9 @@ bool GpuWorldRenderer::compile_shaders(const std::string &d)
 		return (false);
 	if (!compile_shader_from_file(_shadow_shader, shadow_vert.c_str(),
 			shadow_frag.c_str()))
+		return (false);
+	if (!compile_shader_from_file(_shadow_map_shader, shadow_map_vert.c_str(),
+			shadow_map_frag.c_str()))
 		return (false);
 	if (!compile_shader_from_file(_barrier_shader, barrier_vert.c_str(),
 			barrier_frag.c_str()))
@@ -98,6 +103,11 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_sky_darkening = _world_shader.uniform("u_sky_darkening");
 	_u_fog_color = _world_shader.uniform("u_fog_color");
 	_u_sun_dir = _world_shader.uniform("u_sun_dir");
+	_u_shadow_map_sampler = _world_shader.uniform("u_shadow_map");
+	_u_shadow_matrix = _world_shader.uniform("u_shadow_matrix");
+	_u_shadow_params = _world_shader.uniform("u_shadow_params");
+	_u_sm_mvp = _shadow_map_shader.uniform("u_mvp");
+	_u_sm_offset = _shadow_map_shader.uniform("u_chunk_offset");
 	_water_uniforms.scene_depth = _world_shader.uniform("u_scene_depth");
 	_water_uniforms.viewport = _world_shader.uniform("u_viewport");
 	_water_uniforms.near_far = _world_shader.uniform("u_near_far");
@@ -136,6 +146,11 @@ void GpuWorldRenderer::upload_atlas_uniforms()
 	glUniform4fv(_u_tile_uvs, 384, _tile_uvs);
 	glUniform3fv(_u_fallback, 64, _fallback_colors);
 	glUniform1i(_u_sky_darkening, 0);
+	/* Every sampler needs its own unit up front: two samplers of different
+	 * types left on the same unit make a draw call invalid. */
+	glUniform1i(_water_uniforms.scene_depth, 1);
+	glUniform1i(_u_shadow_map_sampler, 2);
+	glUniform4f(_u_shadow_params, 0.0f, 0.0f, 1.0f, 0.0f);
 }
 
 bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
@@ -184,6 +199,9 @@ bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
 	_height = height;
 	if (!_scene_depth.initialize(width, height))
 		return (false);
+	if (!_shadow_map.initialize())
+		return (false);
+	_shadow_map.bind_texture(2);
 	update_crosshair_geometry();
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LESS);
@@ -198,6 +216,8 @@ void GpuWorldRenderer::destroy()
 	_batch.destroy();
 	_entities.destroy();
 	_scene_depth.destroy();
+	_shadow_map.destroy();
+	(void)_shadow_map_shader.destroy();
 	_clouds.destroy();
 	(void)_world_shader.destroy();
 	(void)_sky_shader.destroy();
@@ -287,6 +307,38 @@ void GpuWorldRenderer::capture_debug_frame()
 			static_cast<size_t>(_width) * 3U, file);
 	std::fclose(file);
 	std::fprintf(stderr, "Captured %dx%d frame to %s\n", _width, _height, path);
+}
+
+/* Renders the solid terrain from the sun into the shadow map and hands the
+ * world shader what it needs to look shadows up. Skipped (shadows off) when
+ * the sun is low or down, or the camera is under water. */
+void GpuWorldRenderer::render_shadow_map(const Camera &camera)
+{
+	const bool enabled = _shadow_map.ready() && !_underwater
+		&& _atmosphere.daylight > 0.1f && _atmosphere.sun_direction[1] > 0.12f;
+	float matrix[16];
+
+	if (enabled)
+	{
+		GpuShadowMap::build_matrix(matrix, camera.x, camera.y, camera.z,
+			_atmosphere.sun_direction);
+		_shadow_map_shader.use();
+		glEnable(GL_POLYGON_OFFSET_FILL);
+		glPolygonOffset(2.0f, 4.0f);
+		_shadow_map.begin();
+		_batch.flush_shadow_casters(_u_sm_mvp, _u_sm_offset, matrix, camera,
+			GpuShadowMap::EXTENT * 2.6);
+		_shadow_map.end(_width, _height);
+		glDisable(GL_POLYGON_OFFSET_FILL);
+	}
+	_world_shader.use();
+	if (enabled)
+		glUniformMatrix4fv(_u_shadow_matrix, 1, GL_FALSE, matrix);
+	glUniform4f(_u_shadow_params, enabled ? 1.0f : 0.0f,
+		static_cast<float>(GpuShadowMap::texel_size()),
+		static_cast<float>(GpuShadowMap::EXTENT * 0.9),
+		1.0f / static_cast<float>(GpuShadowMap::RESOLUTION));
+	_shadow_map.bind_texture(2);
 }
 
 void GpuWorldRenderer::prepare_water_pass(const Camera &camera, float far_z)
@@ -623,6 +675,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU solid scope start failed (%d)\n",
 			analytics_error);
+	render_shadow_map(camera);
 	_world_shader.use();
 #if defined(DEBUG)
 	if (!startup_render_reported)
