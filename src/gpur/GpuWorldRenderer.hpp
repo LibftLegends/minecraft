@@ -82,15 +82,11 @@ class GpuWorldRenderer
 	int _width;
 	int _height;
 
-	float _tile_uvs[384 * 4];
-	float _fallback_colors[64 * 3];
-
 	GLint _u_mvp;
 	GLint _u_chunk_offset;
 	GLint _u_atlas;
 	GLint _u_atlas_loaded;
-	GLint _u_tile_uvs;
-	GLint _u_fallback;
+	GLint _u_block_table;
 	GLint _u_sky_darkening;
 	GLint _u_sky_size;
 	GLint _u_crosshair_color;

@@ -11,8 +11,9 @@ flat in uint v_face;
 
 uniform sampler2D u_atlas;
 uniform int u_atlas_loaded;
-uniform vec4 u_tile_uvs[384];
-uniform vec3 u_fallback_colors[64];
+// One row of atlas regions per block face, and a row of per-block data
+// (fallback colour, water flag); see GpuTextureAtlas::build_block_table.
+uniform sampler2D u_block_table;
 uniform int u_sky_darkening;
 uniform vec3 u_fog_color;
 // Distance where fog starts and where it is total.
@@ -127,10 +128,12 @@ vec4 apply_fog(vec4 color)
 
 void main()
 {
-    uint bid = min(v_block_id, 63u);
+    uint bid = min(v_block_id, 255u);
     uint fid = min(v_face, 5u);
     float light = v_light;
-    if (bid == 8u)
+    vec4 block_data = texelFetch(u_block_table, ivec2(int(bid), 1), 0);
+    // Source and flowing water, at every level, share the water shading.
+    if (block_data.a > 0.5)
     {
         frag_color = apply_fog(shade_water(light, min(v_ambient + v_sun, 1.0)));
         return;
@@ -138,20 +141,22 @@ void main()
     float v_shade = min(v_ambient + v_sun * shadow_visibility(), 1.0);
     if (u_atlas_loaded == 1)
     {
-        vec4 region = u_tile_uvs[bid * 6u + fid];
+        vec4 region = texelFetch(u_block_table, ivec2(int(bid * 6u + fid), 0), 0);
         // Mesh V rises from the bottom of a face; atlas rows start at the top.
         vec2 tile_uv = vec2(fract(v_uv_tile.x), 1.0 - fract(v_uv_tile.y));
         vec2 uv = region.xy + tile_uv * region.zw;
         // Derivatives of fract() jump at each block boundary and select an
         // excessively blurry mip. Derive the footprint before wrapping.
         vec2 uv_scale = vec2(region.z, -region.w);
-        vec3 color = textureGrad(u_atlas, uv,
-            dFdx(v_uv_tile) * uv_scale, dFdy(v_uv_tile) * uv_scale).rgb;
-        frag_color = apply_fog(vec4(color * v_shade * light, 1.0));
+        vec4 texel = textureGrad(u_atlas, uv,
+            dFdx(v_uv_tile) * uv_scale, dFdy(v_uv_tile) * uv_scale);
+        // Plants, glass and ladders are cut out of their tile.
+        if (texel.a < 0.5)
+            discard;
+        frag_color = apply_fog(vec4(texel.rgb * v_shade * light, 1.0));
     }
     else
     {
-        vec3 base = u_fallback_colors[bid];
-        frag_color = apply_fog(vec4(base * v_shade * light, 1.0));
+        frag_color = apply_fog(vec4(block_data.rgb * v_shade * light, 1.0));
     }
 }

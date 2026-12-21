@@ -73,6 +73,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/BlockVisualsValidator.cpp \
     src/audio/AudioMixer.cpp \
     src/audio/AudioSystem.cpp \
     src/audio/SoundBank.cpp \
@@ -102,6 +103,7 @@ SRC = \
     src/geometry/ClipVertex.cpp \
     src/geometry/TriangleTexture.cpp \
     src/assets/TextureAtlas.cpp \
+    src/assets/ProceduralTiles.cpp \
     src/assets/BlockTextureRegistry.cpp \
     src/assets/BmpImageLoader.cpp \
     src/debug/RenderDebug.cpp \

@@ -21,15 +21,23 @@ class GpuTextureAtlas
 	void destroy();
 	bool is_loaded() const;
 
-	void fill_tile_uvs(const TextureAtlas &atlas, float uv_out[384 * 4]) const;
-	void fill_fallback_colors(float colors_out[64 * 3]) const;
+	/* A texture with one row of atlas regions (u, v, width, height) for every
+	 * block face, and one row of per-block data: the fallback colour used
+	 * when the atlas is missing, and a flag for water. Covers every block id
+	 * up to BLOCK_CAPACITY, so new blocks need no shader change. */
+	static constexpr int BLOCK_CAPACITY = 256;
+	bool upload_block_table(const TextureAtlas &atlas);
+	void bind_block_table(int unit) const;
+	/* Fills `table` (4 floats per texel, FACE_COUNT * BLOCK_CAPACITY texels
+	 * per row, two rows) as upload_block_table would. */
+	static void build_block_table(const TextureAtlas &atlas,
+		std::vector<float> &table);
+	static constexpr int FACE_COUNT = 6;
 
   private:
 	GLuint _tex;
+	GLuint _table_tex;
 	bool _loaded;
-
-	static const uint32_t BLOCK_IDS[65];
-	static const int BLOCK_COUNT;
 };
 
 #endif

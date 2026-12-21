@@ -8,7 +8,7 @@
 GpuWorldRenderer::GpuWorldRenderer() : _sky_vao(0), _crosshair_vao(0),
 	_crosshair_vbo(0), _shadow_vao(0), _shadow_vbo(0), _barrier_vao(0),
 	_barrier_vbo(0), _width(0), _height(0), _u_mvp(-1), _u_chunk_offset(-1),
-	_u_atlas(-1), _u_atlas_loaded(-1), _u_tile_uvs(-1), _u_fallback(-1),
+	_u_atlas(-1), _u_atlas_loaded(-1), _u_block_table(-1),
 	_u_sky_darkening(-1),
 	_u_sky_size(-1), _u_crosshair_color(-1), _u_shadow_mvp(-1),
 	_u_shadow_center(-1), _u_shadow_radius(-1), _u_shadow_y(-1),
@@ -16,15 +16,13 @@ GpuWorldRenderer::GpuWorldRenderer() : _sky_vao(0), _crosshair_vao(0),
 	_u_barrier_origin_fraction(-1),
 	_barrier_selection_revision(0U), _barrier_geometry_valid(false)
 {
-	std::memset(_tile_uvs, 0, sizeof(_tile_uvs));
-	std::memset(_fallback_colors, 0, sizeof(_fallback_colors));
 }
 
 GpuWorldRenderer::GpuWorldRenderer(const GpuWorldRenderer &other) : _sky_vao(0),
 	_crosshair_vao(0), _crosshair_vbo(0), _shadow_vao(0), _shadow_vbo(0),
 	_barrier_vao(0), _barrier_vbo(0), _width(0), _height(0), _u_mvp(-1),
-	_u_chunk_offset(-1), _u_atlas(-1), _u_atlas_loaded(-1), _u_tile_uvs(-1),
-	_u_fallback(-1), _u_sky_darkening(-1), _u_sky_size(-1),
+	_u_chunk_offset(-1), _u_atlas(-1), _u_atlas_loaded(-1), _u_block_table(-1),
+	_u_sky_darkening(-1), _u_sky_size(-1),
 	_u_crosshair_color(-1), _u_shadow_mvp(-1), _u_shadow_center(-1),
 	_u_shadow_radius(-1), _u_shadow_y(-1), _u_shadow_alpha(-1),
 	_u_barrier_mvp(-1), _u_barrier_origin_whole(-1),
@@ -32,8 +30,6 @@ GpuWorldRenderer::GpuWorldRenderer(const GpuWorldRenderer &other) : _sky_vao(0),
 	_barrier_geometry_valid(false)
 {
 	(void)other;
-	std::memset(_tile_uvs, 0, sizeof(_tile_uvs));
-	std::memset(_fallback_colors, 0, sizeof(_fallback_colors));
 }
 
 GpuWorldRenderer::~GpuWorldRenderer()
@@ -103,8 +99,7 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_chunk_offset = _world_shader.uniform("u_chunk_offset");
 	_u_atlas = _world_shader.uniform("u_atlas");
 	_u_atlas_loaded = _world_shader.uniform("u_atlas_loaded");
-	_u_tile_uvs = _world_shader.uniform("u_tile_uvs");
-	_u_fallback = _world_shader.uniform("u_fallback_colors");
+	_u_block_table = _world_shader.uniform("u_block_table");
 	_u_sky_darkening = _world_shader.uniform("u_sky_darkening");
 	_u_fog_color = _world_shader.uniform("u_fog_color");
 	_u_sun_dir = _world_shader.uniform("u_sun_dir");
@@ -155,8 +150,7 @@ void GpuWorldRenderer::upload_atlas_uniforms()
 	_world_shader.use();
 	glUniform1i(_u_atlas, 0);
 	glUniform1i(_u_atlas_loaded, _atlas.is_loaded() ? 1 : 0);
-	glUniform4fv(_u_tile_uvs, 384, _tile_uvs);
-	glUniform3fv(_u_fallback, 64, _fallback_colors);
+	glUniform1i(_u_block_table, 3);
 	glUniform1i(_u_sky_darkening, 0);
 	/* Every sampler needs its own unit up front: two samplers of different
 	 * types left on the same unit make a draw call invalid. */
@@ -204,8 +198,8 @@ bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
 		return (false);
 	const TextureAtlas &cpu_atlas = TextureAtlas::instance();
 	_atlas.upload(cpu_atlas);
-	_atlas.fill_tile_uvs(cpu_atlas, _tile_uvs);
-	_atlas.fill_fallback_colors(_fallback_colors);
+	_atlas.upload_block_table(cpu_atlas);
+	_atlas.bind_block_table(3);
 	upload_atlas_uniforms();
 	_width = width;
 	_height = height;
@@ -729,6 +723,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 		std::fprintf(stderr, "Analytics: GPU solid scope start failed (%d)\n",
 			analytics_error);
 	render_shadow_map(camera);
+	_atlas.bind_block_table(3);
 	_world_shader.use();
 #if defined(DEBUG)
 	if (!startup_render_reported)

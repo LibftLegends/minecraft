@@ -84,6 +84,37 @@ int32_t MinecraftItemCatalog::register_builtin_block_items() noexcept
 	this->builtin_rules_[VOXEL_GENERATOR_FLOWING_LAVA_BLOCK_ID].policy =
 		MINECRAFT_BLOCK_ACQUISITION_NONE;
 	this->builtin_rules_[VOXEL_GENERATOR_FLOWING_LAVA_BLOCK_ID].item_id = 0;
+	/* The thinner flows of water and lava cannot be picked up or placed. */
+	{
+		const uint32_t flow_blocks[] = {
+			VOXEL_GENERATOR_FLOWING_WATER_6_BLOCK,
+			VOXEL_GENERATOR_FLOWING_WATER_5_BLOCK,
+			VOXEL_GENERATOR_FLOWING_WATER_4_BLOCK,
+			VOXEL_GENERATOR_FLOWING_WATER_3_BLOCK,
+			VOXEL_GENERATOR_FLOWING_WATER_2_BLOCK,
+			VOXEL_GENERATOR_FLOWING_WATER_1_BLOCK,
+			VOXEL_GENERATOR_FLOWING_LAVA_2_BLOCK,
+			VOXEL_GENERATOR_FLOWING_LAVA_1_BLOCK};
+
+		for (uint32_t flow_index = 0U;
+			flow_index < sizeof(flow_blocks) / sizeof(flow_blocks[0]);
+			++flow_index)
+		{
+			this->builtin_rules_[flow_blocks[flow_index]].policy =
+				MINECRAFT_BLOCK_ACQUISITION_NONE;
+			this->builtin_rules_[flow_blocks[flow_index]].item_id = 0;
+		}
+	}
+	/* Planks have had an item since the recipes were written; now there is
+	 * a block for it to place. A dirt path breaks into plain dirt. */
+	this->builtin_rules_[VOXEL_GENERATOR_OAK_PLANKS_BLOCK_ID].policy =
+		MINECRAFT_BLOCK_ACQUISITION_OTHER_ITEM;
+	this->builtin_rules_[VOXEL_GENERATOR_OAK_PLANKS_BLOCK_ID].item_id =
+		OAK_PLANKS_ITEM_ID;
+	this->builtin_rules_[VOXEL_GENERATOR_DIRT_PATH_BLOCK_ID].policy =
+		MINECRAFT_BLOCK_ACQUISITION_OTHER_ITEM;
+	this->builtin_rules_[VOXEL_GENERATOR_DIRT_PATH_BLOCK_ID].item_id =
+		BLOCK_ITEM_ID_BASE + static_cast<int32_t>(VOXEL_GENERATOR_DIRT_BLOCK_ID);
 	this->builtin_rules_[VOXEL_GENERATOR_FURNACE_BLOCK_ID].policy =
 		MINECRAFT_BLOCK_ACQUISITION_OTHER_ITEM;
 	this->builtin_rules_[VOXEL_GENERATOR_FURNACE_BLOCK_ID].item_id =
@@ -741,15 +772,17 @@ int32_t MinecraftItemCatalog::resolve_placed_block_item(int32_t item_id,
 	}
 	if (item_id == WORKBENCH_ITEM_ID
 		|| item_id == PAPER_MILL_ITEM_ID || item_id == CARD_PRESS_ITEM_ID
-		|| item_id == TRAPDOOR_ITEM_ID)
+		|| item_id == TRAPDOOR_ITEM_ID || item_id == OAK_PLANKS_ITEM_ID)
 	{
-		block_id = item_id == WORKBENCH_ITEM_ID
-			? VOXEL_GENERATOR_WORKBENCH_BLOCK_ID
-			: item_id == PAPER_MILL_ITEM_ID
-				? VOXEL_GENERATOR_PAPER_MILL_BLOCK_ID
-				: item_id == CARD_PRESS_ITEM_ID
-					? VOXEL_GENERATOR_CARD_PRESS_BLOCK_ID
-					: VOXEL_GENERATOR_TRAPDOOR_CLOSED_BLOCK_ID;
+		block_id = VOXEL_GENERATOR_TRAPDOOR_CLOSED_BLOCK_ID;
+		if (item_id == WORKBENCH_ITEM_ID)
+			block_id = VOXEL_GENERATOR_WORKBENCH_BLOCK_ID;
+		else if (item_id == PAPER_MILL_ITEM_ID)
+			block_id = VOXEL_GENERATOR_PAPER_MILL_BLOCK_ID;
+		else if (item_id == CARD_PRESS_ITEM_ID)
+			block_id = VOXEL_GENERATOR_CARD_PRESS_BLOCK_ID;
+		else if (item_id == OAK_PLANKS_ITEM_ID)
+			block_id = VOXEL_GENERATOR_OAK_PLANKS_BLOCK_ID;
 		if (this->resolve_block_item_rule(block_id, &rule) != FT_ERR_SUCCESS
 			|| rule.policy != MINECRAFT_BLOCK_ACQUISITION_OTHER_ITEM
 			|| rule.item_id != item_id)

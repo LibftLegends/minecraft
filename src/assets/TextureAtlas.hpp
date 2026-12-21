@@ -3,6 +3,7 @@
 
 # include "../../src/assets/BlockTextureRegistry.hpp"
 # include "../../src/assets/BmpImageLoader.hpp"
+# include "../../src/assets/ProceduralTiles.hpp"
 # include "../../src/frame/RendererColor.hpp"
 # include "../../src/geometry/TriangleTexture.hpp"
 # ifndef GAME_USE_VOXEL_REGION_BACKEND
@@ -34,7 +35,7 @@ class TextureAtlas
 	uint32_t pixel_at(int32_t x, int32_t y) const;
 
   private:
-	static const int TEXTURE_CACHE_BLOCKS = 64;
+	static const int TEXTURE_CACHE_BLOCKS = 256;
 	static const int TEXTURE_CACHE_FACES = 6;
 	static const int ATLAS_GRID_COLUMNS = 8;
 	static const int ATLAS_GRID_ROWS = 8;

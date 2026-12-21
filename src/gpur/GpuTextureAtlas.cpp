@@ -1,49 +1,12 @@
 #include "../../src/gpur/GpuTextureAtlas.hpp"
+#include <algorithm>
 
-// clang-format off
-const uint32_t GpuTextureAtlas::BLOCK_IDS[65] = {
-	VOXEL_GENERATOR_GRASS_BLOCK, VOXEL_GENERATOR_DIRT_BLOCK,
-	VOXEL_GENERATOR_STONE_BLOCK, VOXEL_GENERATOR_SHRUB_BLOCK,
-	VOXEL_GENERATOR_OAK_LOG_BLOCK, VOXEL_GENERATOR_OAK_LEAVES_BLOCK,
-	VOXEL_GENERATOR_CACTUS_BLOCK, VOXEL_GENERATOR_WATER_BLOCK,
-	VOXEL_GENERATOR_BEDROCK_BLOCK, VOXEL_GENERATOR_SAND_BLOCK,
-	VOXEL_GENERATOR_SNOW_BLOCK, VOXEL_GENERATOR_PERMAFROST_BLOCK,
-	VOXEL_GENERATOR_CANYON_ROCK_BLOCK, VOXEL_GENERATOR_SLATE_BLOCK,
-	VOXEL_GENERATOR_MOSS_ROCK_BLOCK, VOXEL_GENERATOR_COAL_ORE_BLOCK,
-	VOXEL_GENERATOR_IRON_ORE_BLOCK, VOXEL_GENERATOR_GOLD_ORE_BLOCK,
-	VOXEL_GENERATOR_GRANITE_BLOCK, VOXEL_GENERATOR_ANDESITE_BLOCK,
-	VOXEL_GENERATOR_DIORITE_BLOCK, VOXEL_GENERATOR_GRAVEL_BLOCK,
-	VOXEL_GENERATOR_CLAY_BLOCK, VOXEL_GENERATOR_OBSIDIAN_BLOCK,
-	VOXEL_GENERATOR_MOSSY_STONE_BLOCK, VOXEL_GENERATOR_CRACKED_STONE_BLOCK,
-	VOXEL_GENERATOR_LIMESTONE_BLOCK, VOXEL_GENERATOR_BASALT_BLOCK,
-	VOXEL_GENERATOR_DIAMOND_ORE_BLOCK, VOXEL_GENERATOR_EMERALD_ORE_BLOCK,
-	VOXEL_GENERATOR_COPPER_ORE_BLOCK, VOXEL_GENERATOR_PINE_LOG_BLOCK,
-	VOXEL_GENERATOR_PINE_LEAVES_BLOCK, VOXEL_GENERATOR_BIRCH_LOG_BLOCK,
-	VOXEL_GENERATOR_BIRCH_LEAVES_BLOCK, VOXEL_GENERATOR_ICE_BLOCK,
-	VOXEL_GENERATOR_PACKED_ICE_BLOCK, VOXEL_GENERATOR_RED_FLOWER_BLOCK,
-	VOXEL_GENERATOR_YELLOW_FLOWER_BLOCK, VOXEL_GENERATOR_TALL_GRASS_BLOCK,
-	VOXEL_GENERATOR_FERN_BLOCK, VOXEL_GENERATOR_DEAD_BUSH_BLOCK,
-	VOXEL_GENERATOR_RED_MUSHROOM_BLOCK, VOXEL_GENERATOR_BROWN_MUSHROOM_BLOCK,
-	VOXEL_GENERATOR_MUSHROOM_STEM_BLOCK, VOXEL_GENERATOR_LILY_PAD_BLOCK,
-	VOXEL_GENERATOR_SEAGRASS_BLOCK, VOXEL_GENERATOR_COARSE_DIRT_BLOCK,
-	VOXEL_GENERATOR_PODZOL_BLOCK, VOXEL_GENERATOR_MUD_BLOCK,
-	VOXEL_GENERATOR_FROZEN_STONE_BLOCK, VOXEL_GENERATOR_CHALK_BLOCK,
-	VOXEL_GENERATOR_RED_SAND_BLOCK, VOXEL_GENERATOR_TERRACOTTA_BLOCK,
-	VOXEL_GENERATOR_SALT_BLOCK, VOXEL_GENERATOR_VOLCANIC_ROCK_BLOCK,
-	VOXEL_GENERATOR_QUARTZ_BLOCK, VOXEL_GENERATOR_AMETHYST_BLOCK,
-	VOXEL_GENERATOR_PACKED_SNOW_BLOCK, VOXEL_GENERATOR_WET_SAND_BLOCK,
-	VOXEL_GENERATOR_AMBER_BLOCK, VOXEL_GENERATOR_FROST_CRYSTAL_BLOCK,
-	VOXEL_GENERATOR_SHIMMER_STONE_BLOCK,
-	VOXEL_GENERATOR_PAPER_REED_BLOCK,
-	VOXEL_GENERATOR_PAPER_REED_IMMATURE_BLOCK};
-// clang-format on
-const int GpuTextureAtlas::BLOCK_COUNT = 65;
-
-GpuTextureAtlas::GpuTextureAtlas() : _tex(0), _loaded(false)
+GpuTextureAtlas::GpuTextureAtlas() : _tex(0), _table_tex(0), _loaded(false)
 {
 }
 
-GpuTextureAtlas::GpuTextureAtlas(const GpuTextureAtlas &other)
+GpuTextureAtlas::GpuTextureAtlas(const GpuTextureAtlas &other) : _tex(0),
+	_table_tex(0), _loaded(false)
 {
 	(void)other;
 }
@@ -82,7 +45,8 @@ bool GpuTextureAtlas::upload(const TextureAtlas &atlas)
 			rgba.push_back(static_cast<uint8_t>((px >> 16) & 0xFFU));
 			rgba.push_back(static_cast<uint8_t>((px >> 8) & 0xFFU));
 			rgba.push_back(static_cast<uint8_t>(px & 0xFFU));
-			rgba.push_back(0xFFU);
+			/* New tiles mark see-through pixels in the top byte. */
+			rgba.push_back(((px >> 24) & 0xFFU) != 0U ? 0x00U : 0xFFU);
 		}
 	}
 	glGenTextures(1, &_tex);
@@ -108,6 +72,11 @@ void GpuTextureAtlas::bind(int unit) const
 
 void GpuTextureAtlas::destroy()
 {
+	if (_table_tex != 0)
+	{
+		glDeleteTextures(1, &_table_tex);
+		_table_tex = 0;
+	}
 	if (_tex != 0)
 	{
 		glDeleteTextures(1, &_tex);
@@ -116,57 +85,73 @@ void GpuTextureAtlas::destroy()
 	_loaded = false;
 }
 
-void GpuTextureAtlas::fill_tile_uvs(const TextureAtlas &atlas, float uv_out[384
-	* 4]) const
+void GpuTextureAtlas::build_block_table(const TextureAtlas &atlas,
+	std::vector<float> &table)
 {
-	std::memset(uv_out, 0, 384 * 4 * sizeof(float));
-	if (atlas.is_loaded() == false)
-		return ;
+	const std::size_t width = static_cast<std::size_t>(BLOCK_CAPACITY) * FACE_COUNT;
 
-	float atw = static_cast<float>(atlas.get_width());
-	float ath = static_cast<float>(atlas.get_height());
-	int tw = atlas.get_tile_width();
-	int th = atlas.get_tile_height();
-	int mx = std::max(2, tw / 32);
-	int my = std::max(2, th / 32);
-
-	for (int bi = 0; bi < BLOCK_COUNT; ++bi)
+	table.assign(width * 2U * 4U, 0.0f);
+	for (uint32_t block_id = 0; block_id < static_cast<uint32_t>(BLOCK_CAPACITY);
+		++block_id)
 	{
-		uint32_t bid = BLOCK_IDS[bi];
-		if (bid >= 64U)
+		/* Row 1: fallback colour and the water flag. */
+		const uint32_t colour = RendererColor::block_color(block_id,
+				static_cast<uint8_t>(CHUNK_MESH_FACE_UP));
+		const std::size_t data = (width + block_id) * 4U;
+
+		table[data + 0] = static_cast<float>((colour >> 16) & 0xFFU) / 255.0f;
+		table[data + 1] = static_cast<float>((colour >> 8) & 0xFFU) / 255.0f;
+		table[data + 2] = static_cast<float>(colour & 0xFFU) / 255.0f;
+		table[data + 3] = voxel_block_is_water_fluid(block_id) == FT_TRUE ? 1.0f : 0.0f;
+		if (atlas.is_loaded() == false)
 			continue ;
-		for (int face = 0; face < 6; ++face)
+		for (int face = 0; face < FACE_COUNT; ++face)
 		{
-			int tx = 2;
-			int ty = 2;
-			TextureAtlas::atlas_tile_for_block(bid, static_cast<uint8_t>(face),
-				&tx, &ty);
-			float u0 = static_cast<float>(tx * tw + mx) / atw;
-			float v0 = static_cast<float>(ty * th + my) / ath;
-			float us = static_cast<float>(tw - mx * 2) / atw;
-			float vs = static_cast<float>(th - my * 2) / ath;
-			size_t idx = (static_cast<size_t>(bid) * 6U
-					+ static_cast<size_t>(face)) * 4U;
-			uv_out[idx + 0] = u0;
-			uv_out[idx + 1] = v0;
-			uv_out[idx + 2] = us;
-			uv_out[idx + 3] = vs;
+			const float atlas_width = static_cast<float>(atlas.get_width());
+			const float atlas_height = static_cast<float>(atlas.get_height());
+			const int tile_width = atlas.get_tile_width();
+			const int tile_height = atlas.get_tile_height();
+			const int margin_x = std::max(2, tile_width / 32);
+			const int margin_y = std::max(2, tile_height / 32);
+			int tile_x = 2;
+			int tile_y = 2;
+			const std::size_t index = (static_cast<std::size_t>(block_id)
+					* FACE_COUNT + static_cast<std::size_t>(face)) * 4U;
+
+			TextureAtlas::atlas_tile_for_block(block_id, static_cast<uint8_t>(face),
+				&tile_x, &tile_y);
+			table[index + 0] = static_cast<float>(tile_x * tile_width + margin_x) / atlas_width;
+			table[index + 1] = static_cast<float>(tile_y * tile_height + margin_y) / atlas_height;
+			table[index + 2] = static_cast<float>(tile_width - margin_x * 2) / atlas_width;
+			table[index + 3] = static_cast<float>(tile_height - margin_y * 2) / atlas_height;
 		}
 	}
 }
 
-void GpuTextureAtlas::fill_fallback_colors(float colors_out[64 * 3]) const
+bool GpuTextureAtlas::upload_block_table(const TextureAtlas &atlas)
 {
-	std::memset(colors_out, 0, 64 * 3 * sizeof(float));
-	for (uint32_t bid = 0; bid < 64U; ++bid)
-	{
-		uint32_t c = RendererColor::block_color(bid,
-				static_cast<uint8_t>(CHUNK_MESH_FACE_UP));
-		colors_out[bid * 3 + 0] = static_cast<float>((c >> 16) & 0xFFU)
-			/ 255.0f;
-		colors_out[bid * 3 + 1] = static_cast<float>((c >> 8) & 0xFFU) / 255.0f;
-		colors_out[bid * 3 + 2] = static_cast<float>(c & 0xFFU) / 255.0f;
-	}
+	std::vector<float> table;
+
+	build_block_table(atlas, table);
+	if (_table_tex != 0)
+		glDeleteTextures(1, &_table_tex);
+	glGenTextures(1, &_table_tex);
+	glBindTexture(GL_TEXTURE_2D, _table_tex);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, BLOCK_CAPACITY * FACE_COUNT, 2, 0,
+		GL_RGBA, GL_FLOAT, table.data());
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	return (true);
+}
+
+void GpuTextureAtlas::bind_block_table(int unit) const
+{
+	glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+	glBindTexture(GL_TEXTURE_2D, _table_tex);
+	glActiveTexture(GL_TEXTURE0);
 }
 
 bool GpuTextureAtlas::is_loaded() const

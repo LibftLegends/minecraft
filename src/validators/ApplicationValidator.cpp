@@ -106,6 +106,11 @@ int ApplicationValidator::validate_animation()
 	return (AnimationValidator().validate());
 }
 
+int ApplicationValidator::validate_blocks()
+{
+	return (BlockVisualsValidator().validate());
+}
+
 int ApplicationValidator::validate_voxel_configuration()
 {
 	return (TerrainConfigValidator().validate());
@@ -298,6 +303,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] animation failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] blocks: begin\n");
+	error_code = ApplicationValidator::validate_blocks();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] blocks failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] terrain-configuration: begin\n");

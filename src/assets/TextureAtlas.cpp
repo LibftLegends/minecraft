@@ -38,6 +38,11 @@ bool TextureAtlas::load_bmp_texture_atlas(TextureAtlas *atlas, const char *path)
 	atlas->tile_width = atlas->width / ATLAS_GRID_COLUMNS;
 	atlas->tile_height = atlas->height / ATLAS_GRID_ROWS;
 	atlas->loaded = atlas->tile_width > 0 && atlas->tile_height > 0;
+	/* The painted atlas has no room for the newer blocks: draw their tiles
+	 * underneath it. */
+	if (atlas->loaded)
+		ProceduralTiles::append_to(atlas->pixels, atlas->width, atlas->height,
+			atlas->tile_width, atlas->tile_height);
 	return (atlas->loaded);
 }
 
