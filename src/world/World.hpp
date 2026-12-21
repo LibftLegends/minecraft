@@ -230,13 +230,17 @@ class World
 	 * world. */
 	typedef void (*BlockChangeObserver)(void *user_data, int32_t world_x,
 		int32_t world_y, int32_t world_z);
-	void set_block_change_observer(BlockChangeObserver observer,
+	static constexpr std::size_t MAX_BLOCK_CHANGE_OBSERVERS = 4U;
+	bool add_block_change_observer(BlockChangeObserver observer,
 		void *user_data) noexcept;
-	/* Applies fluid flow to distinct cells of one loaded chunk: like
+	void remove_block_change_observer(BlockChangeObserver observer,
+		void *user_data) noexcept;
+	/* Applies the result of a world simulation (flowing fluid, growing
+	 * plants) to distinct cells of one loaded chunk: like
 	 * replace_chunk_block_states but without an expected revision, allowing
 	 * flowing water and lava, and without adding to the saved override list
-	 * (flow state lives in the chunk data). One terrain write per call. */
-	int32_t apply_fluid_updates(int32_t chunk_x, int32_t chunk_z,
+	 * (the state lives in the chunk data). One terrain write per call. */
+	int32_t apply_simulation_updates(int32_t chunk_x, int32_t chunk_z,
 		const WorldChunkBlockEdit *edits, std::size_t count);
 	/* Replace distinct cells in one loaded chunk at one expected revision.
 	 * A successful batch publishes one voxel revision and one terrain write. */
@@ -557,8 +561,13 @@ class World
 		uint32_t block_id;
 	};
 	std::vector<FluidCellOverride> fluid_cell_overrides_;
-	BlockChangeObserver block_change_observer_ = nullptr;
-	void *block_change_user_data_ = nullptr;
+	struct BlockChangeSlot
+	{
+		BlockChangeObserver observer;
+		void *user_data;
+	};
+	BlockChangeSlot block_change_observers_[MAX_BLOCK_CHANGE_OBSERVERS] = {};
+	void notify_block_changed(int32_t world_x, int32_t world_y, int32_t world_z) const;
 	int32_t replace_chunk_block_states_internal(int32_t chunk_x, int32_t chunk_z,
 		uint64_t expected_voxel_revision, const WorldChunkBlockEdit *edits,
 		std::size_t count, bool fluid_flow);

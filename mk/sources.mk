@@ -74,6 +74,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/PlantValidator.cpp \
     src/validators/FluidValidator.cpp \
     src/validators/BlockVisualsValidator.cpp \
     src/audio/AudioMixer.cpp \
@@ -120,6 +121,7 @@ SRC = \
     src/meshes/ChunkMeshRenderer.cpp \
     src/world/World.cpp \
     src/world/FluidSimulation.cpp \
+    src/world/PlantGrowth.cpp \
     src/world/WorldChunkInstabilityFacade.cpp \
     src/world/WorldChunkInstabilityStore.cpp \
     src/world/WorldTerrainChunkStore.cpp \

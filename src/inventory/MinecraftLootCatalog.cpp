@@ -238,7 +238,8 @@ int32_t MinecraftLootCatalog::resolve_tree_fruit(uint32_t leaf_block_id,
 	if (drop_out == nullptr)
 		return (FT_ERR_INVALID_ARGUMENT);
 	if (leaf_block_id != VOXEL_GENERATOR_OAK_LEAVES_BLOCK_ID
-		&& leaf_block_id != VOXEL_GENERATOR_BIRCH_LEAVES_BLOCK_ID)
+		&& leaf_block_id != VOXEL_GENERATOR_BIRCH_LEAVES_BLOCK_ID
+		&& leaf_block_id != VOXEL_GENERATOR_PINE_LEAVES_BLOCK)
 		return (FT_ERR_NOT_FOUND);
 	for (std::size_t index = 0U;
 		index < sizeof(values) / sizeof(values[0]); ++index)
@@ -246,11 +247,32 @@ int32_t MinecraftLootCatalog::resolve_tree_fruit(uint32_t leaf_block_id,
 		hash ^= values[index];
 		hash *= 1099511628211ULL;
 	}
-	if (hash % 8U != 0U)
+	/* FNV leaves the low bits depending on little but the low bits of the
+	 * inputs; mix them before taking remainders. */
+	hash ^= hash >> 33;
+	hash *= 0xFF51AFD7ED558CCDULL;
+	hash ^= hash >> 33;
+	/* One leaf in eight gives fruit (oak and birch only), one in about
+	 * seven of the rest a sapling of its own kind to plant. */
+	if (leaf_block_id != VOXEL_GENERATOR_PINE_LEAVES_BLOCK && hash % 8U == 0U)
+	{
+		drop_out->item_id = leaf_block_id == VOXEL_GENERATOR_OAK_LEAVES_BLOCK_ID
+			? MinecraftItemCatalog::APPLE_ITEM_ID
+			: MinecraftItemCatalog::PEAR_ITEM_ID;
+		drop_out->quantity = 1;
+		return (FT_ERR_SUCCESS);
+	}
+	if ((hash / 8U) % 7U != 0U)
 		return (FT_ERR_NOT_FOUND);
-	drop_out->item_id = leaf_block_id == VOXEL_GENERATOR_OAK_LEAVES_BLOCK_ID
-		? MinecraftItemCatalog::APPLE_ITEM_ID
-		: MinecraftItemCatalog::PEAR_ITEM_ID;
+	if (leaf_block_id == VOXEL_GENERATOR_OAK_LEAVES_BLOCK_ID)
+		drop_out->item_id = MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
+			+ static_cast<int32_t>(VOXEL_GENERATOR_SAPLING_OAK_BLOCK);
+	else if (leaf_block_id == VOXEL_GENERATOR_BIRCH_LEAVES_BLOCK_ID)
+		drop_out->item_id = MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
+			+ static_cast<int32_t>(VOXEL_GENERATOR_SAPLING_BIRCH_BLOCK);
+	else
+		drop_out->item_id = MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
+			+ static_cast<int32_t>(VOXEL_GENERATOR_SAPLING_PINE_BLOCK);
 	drop_out->quantity = 1;
 	return (FT_ERR_SUCCESS);
 }

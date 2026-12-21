@@ -512,9 +512,7 @@ int32_t World::delete_block_at(int32_t world_x, int32_t world_y,
 	if (result == FT_ERR_SUCCESS)
 	{
 		commit_fluid_override(this->fluid_cell_overrides_, edit, index, existing);
-		if (this->block_change_observer_ != nullptr)
-			this->block_change_observer_(this->block_change_user_data_, world_x,
-				world_y, world_z);
+		this->notify_block_changed(world_x, world_y, world_z);
 	}
 	return (result);
 }
@@ -539,9 +537,7 @@ int32_t World::place_block_at(int32_t world_x, int32_t world_y, int32_t world_z,
 	if (result == FT_ERR_SUCCESS)
 	{
 		commit_fluid_override(this->fluid_cell_overrides_, edit, index, existing);
-		if (this->block_change_observer_ != nullptr)
-			this->block_change_observer_(this->block_change_user_data_, world_x,
-				world_y, world_z);
+		this->notify_block_changed(world_x, world_y, world_z);
 	}
 	return (result);
 }
@@ -583,20 +579,48 @@ int32_t World::replace_block_state_at(int32_t world_x, int32_t world_y,
 	if (result == FT_ERR_SUCCESS)
 	{
 		commit_fluid_override(this->fluid_cell_overrides_, edit, index, existing);
-		if (this->block_change_observer_ != nullptr)
-			this->block_change_observer_(this->block_change_user_data_, world_x,
-				world_y, world_z);
+		this->notify_block_changed(world_x, world_y, world_z);
 	}
 	return (result);
 }
 
-void World::set_block_change_observer(BlockChangeObserver observer,
+bool World::add_block_change_observer(BlockChangeObserver observer,
 	void *user_data) noexcept
 {
 	std::unique_lock<std::shared_mutex> lock(this->world_data_mutex_);
 
-	this->block_change_observer_ = observer;
-	this->block_change_user_data_ = user_data;
+	for (BlockChangeSlot &slot : this->block_change_observers_)
+		if (slot.observer == observer && slot.user_data == user_data)
+			return (true);
+	for (BlockChangeSlot &slot : this->block_change_observers_)
+		if (slot.observer == nullptr)
+		{
+			slot.observer = observer;
+			slot.user_data = user_data;
+			return (true);
+		}
+	return (false);
+}
+
+void World::remove_block_change_observer(BlockChangeObserver observer,
+	void *user_data) noexcept
+{
+	std::unique_lock<std::shared_mutex> lock(this->world_data_mutex_);
+
+	for (BlockChangeSlot &slot : this->block_change_observers_)
+		if (slot.observer == observer && slot.user_data == user_data)
+		{
+			slot.observer = nullptr;
+			slot.user_data = nullptr;
+		}
+}
+
+void World::notify_block_changed(int32_t world_x, int32_t world_y,
+	int32_t world_z) const
+{
+	for (const BlockChangeSlot &slot : this->block_change_observers_)
+		if (slot.observer != nullptr)
+			slot.observer(slot.user_data, world_x, world_y, world_z);
 }
 
 int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
@@ -609,7 +633,7 @@ int32_t World::replace_chunk_block_states(int32_t chunk_x, int32_t chunk_z,
 			expected_voxel_revision, edits, count, false));
 }
 
-int32_t World::apply_fluid_updates(int32_t chunk_x, int32_t chunk_z,
+int32_t World::apply_simulation_updates(int32_t chunk_x, int32_t chunk_z,
 	const WorldChunkBlockEdit *edits, std::size_t count)
 {
 	if (count > MAX_FLUID_CHUNK_EDITS)
@@ -744,11 +768,9 @@ int32_t World::replace_chunk_block_states_internal(int32_t chunk_x, int32_t chun
 	/* The streamer can retry submission from the dirty interactive entry. The
 	 * edits and terrain file are already committed at this point. */
 	(void)this->chunk_streamer.queue_chunk_remesh(*chunk);
-	if (this->block_change_observer_ != nullptr)
-		for (std::size_t index = 0U; index < count; ++index)
-			this->block_change_observer_(this->block_change_user_data_,
-				chunk->world_x + edits[index].local_x, edits[index].local_y,
-				chunk->world_z + edits[index].local_z);
+	for (std::size_t index = 0U; index < count; ++index)
+		this->notify_block_changed(chunk->world_x + edits[index].local_x,
+			edits[index].local_y, chunk->world_z + edits[index].local_z);
 	return (FT_ERR_SUCCESS);
 }
 

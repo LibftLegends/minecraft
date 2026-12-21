@@ -268,7 +268,7 @@ namespace
 					const std::size_t count = std::min(World::MAX_FLUID_CHUNK_EDITS,
 							edits.size() - first);
 
-					if (_world.apply_fluid_updates(group->first.first, group->first.second,
+					if (_world.apply_simulation_updates(group->first.first, group->first.second,
 							&edits[first], count) == FT_ERR_SUCCESS)
 						applied += count;
 				}
@@ -417,12 +417,12 @@ void FluidSimulation::block_changed(void *user_data, int32_t x, int32_t y, int32
 
 void FluidSimulation::attach(World &world)
 {
-	world.set_block_change_observer(&FluidSimulation::block_changed, this);
+	(void)world.add_block_change_observer(&FluidSimulation::block_changed, this);
 }
 
 void FluidSimulation::detach(World &world)
 {
-	world.set_block_change_observer(nullptr, nullptr);
+	world.remove_block_change_observer(&FluidSimulation::block_changed, this);
 }
 
 /* Fluid left flowing in a chunk when it was saved (or never settled) is woken

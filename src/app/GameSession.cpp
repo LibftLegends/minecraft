@@ -2112,6 +2112,8 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
 	    error_code_ = world_.initialize_for_world(seed.c_str(), this->world_id_);
 	    fluids_.reset();
 	    fluids_.attach(world_);
+	    plants_.reset();
+	    plants_.attach(world_);
     if (error_code_ != FT_ERR_SUCCESS)
     {
 		std::fprintf(stderr, "[Session] startup failed stage=%s error=%d\n",
@@ -2813,6 +2815,7 @@ int32_t GameSession::stop()
 {
 	audio_.shutdown();
 	fluids_.detach(world_);
+	plants_.detach(world_);
 	std::lock_guard<std::recursive_mutex> session_lock(
 		this->item_instance_transaction_mutex_);
 	if (this->active_)
@@ -11875,6 +11878,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	}
 	/* Water and lava flow, near the player. */
 	fluids_.update(world_, camera_.x, camera_.z, delta_seconds);
+	/* Saplings grow into trees and grass spreads. */
+	plants_.update(world_, camera_.x, camera_.z, delta_seconds);
 	{
 		const RuntimeAnalyticsTimer animal_timer(RuntimeAnalyticsScope::SIMULATION_ANIMALS);
 		bool animal_state_changed = false;

@@ -10,7 +10,7 @@ ApplicationOptions::ApplicationOptions() : perf_test_mode(false),
 	validate_camera_interaction_mode(false),
 	validate_visible_distance_mode(false),
 	validate_voxel_determinism_mode(false), validate_world_scale_mode(false),
-	validate_caves_mode(false), validate_biomes_mode(false), validate_hostile_mobs_mode(false), validate_clouds_mode(false), validate_sky_mode(false), validate_player_movement_mode(false), validate_audio_mode(false), validate_interface_mode(false), validate_animation_mode(false), validate_fluids_mode(false), validate_blocks_mode(false),
+	validate_caves_mode(false), validate_biomes_mode(false), validate_hostile_mobs_mode(false), validate_clouds_mode(false), validate_sky_mode(false), validate_player_movement_mode(false), validate_audio_mode(false), validate_interface_mode(false), validate_animation_mode(false), validate_plants_mode(false), validate_fluids_mode(false), validate_blocks_mode(false),
 	validate_voxel_configuration_mode(false),
 	validate_world_revision_mode(false),
 	validate_item_catalog_mode(false), validate_world_items_mode(false),
@@ -38,7 +38,7 @@ ApplicationOptions::ApplicationOptions(const ApplicationOptions &other) : perf_t
 	validate_camera_interaction_mode(false),
 	validate_visible_distance_mode(false),
 	validate_voxel_determinism_mode(false), validate_world_scale_mode(false),
-	validate_caves_mode(false), validate_biomes_mode(false), validate_hostile_mobs_mode(false), validate_clouds_mode(false), validate_sky_mode(false), validate_player_movement_mode(false), validate_audio_mode(false), validate_interface_mode(false), validate_animation_mode(false), validate_fluids_mode(false), validate_blocks_mode(false),
+	validate_caves_mode(false), validate_biomes_mode(false), validate_hostile_mobs_mode(false), validate_clouds_mode(false), validate_sky_mode(false), validate_player_movement_mode(false), validate_audio_mode(false), validate_interface_mode(false), validate_animation_mode(false), validate_plants_mode(false), validate_fluids_mode(false), validate_blocks_mode(false),
 	validate_voxel_configuration_mode(false),
 	validate_world_revision_mode(false),
 	validate_item_catalog_mode(false), validate_world_items_mode(false),
@@ -90,6 +90,7 @@ ApplicationOptions &ApplicationOptions::operator=(const ApplicationOptions &othe
 		validate_audio_mode = other.validate_audio_mode;
 		validate_interface_mode = other.validate_interface_mode;
 		validate_animation_mode = other.validate_animation_mode;
+		validate_plants_mode = other.validate_plants_mode;
 		validate_fluids_mode = other.validate_fluids_mode;
 		validate_blocks_mode = other.validate_blocks_mode;
 		validate_voxel_configuration_mode = other.validate_voxel_configuration_mode;
@@ -160,6 +161,7 @@ int ApplicationOptions::parse(int argc, char **argv)
 	validate_audio_mode = CommandLine::has_flag(argc, argv, "--validate-audio");
 	validate_interface_mode = CommandLine::has_flag(argc, argv, "--validate-interface");
 	validate_animation_mode = CommandLine::has_flag(argc, argv, "--validate-animation");
+	validate_plants_mode = CommandLine::has_flag(argc, argv, "--validate-plants");
 	validate_fluids_mode = CommandLine::has_flag(argc, argv, "--validate-fluids");
 	validate_blocks_mode = CommandLine::has_flag(argc, argv, "--validate-blocks");
 	validate_voxel_configuration_mode = CommandLine::has_flag(argc, argv,

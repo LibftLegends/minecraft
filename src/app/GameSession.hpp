@@ -7,6 +7,7 @@
 #include "../../src/audio/AudioSystem.hpp"
 #include "../../src/audio/GameAudio.hpp"
 #include "../../src/world/FluidSimulation.hpp"
+#include "../../src/world/PlantGrowth.hpp"
 #include "../../src/player/PlayerRoster.hpp"
 #include "../../src/player/LavaBurn.hpp"
 #include "../../src/entities/FirstPersonArm.hpp"
@@ -959,6 +960,7 @@ class GameSession
     PlayerRoster player_roster_;
     FirstPersonArm arm_;
     FluidSimulation fluids_;
+    PlantGrowth plants_;
     LavaBurn lava_burn_;
     bool player_list_visible_ = false;
     uint32_t music_biome_ = 0U;

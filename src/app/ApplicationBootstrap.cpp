@@ -75,6 +75,8 @@ int ApplicationBootstrap::run_validators(const ApplicationOptions &options)
 		return (ApplicationValidator::validate_interface());
 	if (options.validate_animation_mode)
 		return (ApplicationValidator::validate_animation());
+	if (options.validate_plants_mode)
+		return (ApplicationValidator::validate_plants());
 	if (options.validate_fluids_mode)
 		return (ApplicationValidator::validate_fluids());
 	if (options.validate_blocks_mode)
