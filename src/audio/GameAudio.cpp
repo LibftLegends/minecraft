@@ -175,6 +175,34 @@ void GameAudio::player_hurt()
 	play_local(SoundId::PLAYER_HURT, 0.75f, 0.05f);
 }
 
+void GameAudio::bow_draw()
+{
+	play_local(SoundId::BOW_DRAW, 0.45f, 0.04f);
+}
+
+void GameAudio::bow_release(float power)
+{
+	const float clamped = std::max(0.0f, std::min(1.0f, power));
+
+	play_local(SoundId::BOW_RELEASE, 0.4f + 0.4f * clamped, 0.06f);
+}
+
+void GameAudio::arrow_hit_mob(double x, double y, double z, bool lethal)
+{
+	play_at(SoundId::ARROW_HIT_FLESH, x, y, z, lethal ? 0.9f : 0.75f, 0.08f);
+}
+
+void GameAudio::arrow_hit_block(double x, double y, double z)
+{
+	play_at(SoundId::ARROW_HIT_BLOCK, x, y, z, 0.7f, 0.1f);
+}
+
+void GameAudio::arrow_hit_player()
+{
+	/* The grunt of pain comes with the damage itself. */
+	play_local(SoundId::ARROW_HIT_FLESH, 0.85f, 0.05f);
+}
+
 void GameAudio::hostile_attack(double x, double y, double z, bool kind_known,
 	uint32_t kind, int32_t damage)
 {

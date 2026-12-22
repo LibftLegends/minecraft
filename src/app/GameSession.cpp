@@ -13,6 +13,7 @@
 #include "../../src/transactions/WorldEquipmentRepairTransaction.hpp"
 #include "../../src/transactions/WorldEquipmentLoadoutTransaction.hpp"
 #include "../../src/transactions/WorldProjectileLaunchTransaction.hpp"
+#include "../../src/entities/ProjectileClock.hpp"
 #include "../../src/transactions/RecipeDiscoveryTransaction.hpp"
 #include "../../src/world/WorldRevisionServer.hpp"
 #include "../../src/world/WorldRevisionChunkSet.hpp"
@@ -1841,6 +1842,9 @@ void GameSession::reset_session_state()
 	player_list_visible_ = false;
 	arm_.reset();
 	lava_burn_.reset();
+	bow_draw_.reset();
+	bow_held_ = false;
+	projectile_accumulator_ = 0.0;
 	audio_.stop_music();
 	music_biome_valid_ = false;
 	selected_block_id_ = VOXEL_GENERATOR_DIRT_BLOCK;
@@ -2588,6 +2592,9 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     player_list_visible_ = false;
     arm_.reset();
     lava_burn_.reset();
+    bow_draw_.reset();
+    bow_held_ = false;
+    projectile_accumulator_ = 0.0;
     audio_.stop_music();
     music_biome_valid_ = false;
     revision_preview_visible_ = false;
@@ -9181,10 +9188,10 @@ int32_t GameSession::query_equipment_repair(
 }
 
 int32_t GameSession::launch_arrow(uint64_t request_id,
-	uint64_t expected_inventory_revision) noexcept
+	uint64_t expected_inventory_revision, double power) noexcept
 {
 	return (this->launch_arrow_internal(0U, request_id,
-		expected_inventory_revision));
+		expected_inventory_revision, power));
 }
 
 int32_t GameSession::launch_arrow_for_actor(uint64_t request_id,
@@ -9201,8 +9208,11 @@ int32_t GameSession::launch_arrow_for_actor(uint64_t request_id,
 }
 
 int32_t GameSession::launch_arrow_internal(uint64_t actor_id,
-	uint64_t request_id, uint64_t expected_inventory_revision) noexcept
+	uint64_t request_id, uint64_t expected_inventory_revision,
+	double power) noexcept
 {
+	if (!std::isfinite(power) || power < 0.05 || power > 1.0)
+		return (FT_ERR_INVALID_ARGUMENT);
 	if (!this->active_ || !this->player_character_.is_alive())
 		return (FT_ERR_INVALID_OPERATION);
 	if (this->world_.world_revision().pending
@@ -9217,6 +9227,10 @@ int32_t GameSession::launch_arrow_internal(uint64_t actor_id,
 	double direction_z = 0.0;
 	PlayerController::camera_forward(this->camera_, &direction_x,
 		&direction_y, &direction_z);
+	/* The direction's length carries the power of the pull. */
+	direction_x *= power;
+	direction_y *= power;
+	direction_z *= power;
 	const GameSessionSnapshotWriter snapshot_writer = {
 		&GameSession::save_snapshot_callback, this};
 	return (WorldProjectileLaunchTransaction::launch(
@@ -9228,17 +9242,144 @@ int32_t GameSession::launch_arrow_internal(uint64_t actor_id,
 		&snapshot_writer));
 }
 
-int32_t GameSession::try_launch_equipped_bow() noexcept
+bool GameSession::bow_in_hand() noexcept
 {
 	ft_sharedptr<game_item> *bow =
 		this->player_character_.get_equipped_item(EQUIP_WEAPON);
+	bool has_bow;
+
 	if (bow == nullptr)
-		return (this->player_character_.get_error());
-	const bool has_bow = *bow
+		return (false);
+	has_bow = *bow
 		&& (*bow)->get_item_id() == MinecraftItemCatalog::BOW_ITEM_ID;
 	(void)bow->destroy();
 	delete bow;
-	if (!has_bow)
+	return (has_bow);
+}
+
+void GameSession::update_bow(double delta_seconds) noexcept
+{
+	const bool in_hand = this->bow_in_hand();
+	const bool alive = this->player_character_.get_hit_points() > 0;
+	bool can_draw = in_hand && alive
+		&& !this->world_.world_revision().pending
+		&& !this->world_.world_revision().regenerating;
+	BowDraw::Result drawn;
+
+	this->bow_held_ = in_hand && alive;
+	if (can_draw && !this->bow_draw_.drawing()
+		&& this->player_character_.get_inventory().count_item(
+			MinecraftItemCatalog::ARROW_ITEM_ID) <= 0)
+		can_draw = false;
+	drawn = this->bow_draw_.update(delta_seconds,
+		ft_dumb_control_is_down(FT_DUMB_CONTROL_MOUSE_SECONDARY) == FT_TRUE,
+		can_draw);
+	if (drawn.event == BowDraw::Event::DRAW_STARTED)
+		this->game_audio_.bow_draw();
+	else if (drawn.event == BowDraw::Event::RELEASED)
+	{
+		const int32_t result = this->try_launch_equipped_bow(drawn.power);
+
+		if (result == FT_ERR_SUCCESS)
+			this->game_audio_.bow_release(static_cast<float>(drawn.power));
+	#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
+		else
+			std::fprintf(stderr, "[Session] arrow launch failed error=%d\n",
+				result);
+	#endif
+	}
+}
+
+int32_t GameSession::step_projectiles(double delta_seconds,
+	std::vector<WorldHostileAttackEvent> &hostile_attacks,
+	const std::vector<WorldHostileShot> &shots) noexcept
+{
+	static const double STEP_SECONDS = 0.05;
+	static const double SKELETON_ARROW_SPEED = 1.0;
+	static const double MAXIMUM_BACKLOG_SECONDS = 0.25;
+	const GameSessionSnapshotWriter snapshot_writer = {
+		&GameSession::save_snapshot_callback, this};
+	std::vector<WorldProjectileEvent> events;
+	WorldProjectileTarget target = {};
+	bool state_changed = false;
+	int32_t result;
+
+	/* Skeletons draw their bows: each shot becomes an arrow of their own. */
+	for (const WorldHostileShot &shot : shots)
+	{
+		EntityState arrow;
+		uint32_t arrow_id = 0U;
+
+		arrow.type = static_cast<uint32_t>(EntityState::Kind::PROJECTILE);
+		arrow.position_x = shot.origin_x + shot.direction_x * 0.6;
+		arrow.position_y = shot.origin_y + shot.direction_y * 0.6;
+		arrow.position_z = shot.origin_z + shot.direction_z * 0.6;
+		arrow.velocity_x = shot.direction_x * SKELETON_ARROW_SPEED;
+		arrow.velocity_y = shot.direction_y * SKELETON_ARROW_SPEED;
+		arrow.velocity_z = shot.direction_z * SKELETON_ARROW_SPEED;
+		WorldProjectileSimulation::orientation_for(arrow.velocity_x,
+			arrow.velocity_y, arrow.velocity_z, &arrow.orientation_yaw,
+			&arrow.orientation_pitch);
+		arrow.health = std::max(1, shot.damage);
+		arrow.tick = this->world_.current_tick;
+		/* A full store only means this one is not shot. */
+		(void)this->world_entities_.spawn(arrow,
+			WorldProjectileSimulation::hostile_owner_for(
+				shot.shooter_entity_id), &arrow_id);
+		this->game_audio_.hostile_attack(shot.origin_x, shot.origin_y,
+			shot.origin_z, true, static_cast<uint32_t>(
+				EntityState::Kind::SKELETON), shot.damage);
+	}
+	if (std::isfinite(delta_seconds) && delta_seconds > 0.0)
+		this->projectile_accumulator_ = std::min(MAXIMUM_BACKLOG_SECONDS
+				+ STEP_SECONDS, this->projectile_accumulator_ + delta_seconds);
+	if (this->projectile_accumulator_ < STEP_SECONDS)
+		return (FT_ERR_SUCCESS);
+	this->projectile_accumulator_ -= STEP_SECONDS;
+	target.feet_x = this->camera_.x;
+	target.feet_y = this->camera_.y - PlayerGeometry::PLAYER_EYE_HEIGHT;
+	target.feet_z = this->camera_.z;
+	target.alive = this->player_character_.get_hit_points() > 0;
+	result = WorldProjectileSimulation::tick(this->world_,
+		this->world_entities_, this->world_spawners_, this->world_items_,
+		this->item_catalog_, this->world_.current_tick, &snapshot_writer,
+		&state_changed, &target, &events);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	ProjectileClock::mark_step();
+	for (const WorldProjectileEvent &event : events)
+	{
+		if (event.kind == WorldProjectileEvent::HIT_MOB)
+			this->game_audio_.arrow_hit_mob(event.x, event.y, event.z,
+				event.lethal);
+		else if (event.kind == WorldProjectileEvent::HIT_BLOCK)
+			this->game_audio_.arrow_hit_block(event.x, event.y, event.z);
+		else if (event.kind == WorldProjectileEvent::HIT_PLAYER)
+		{
+			WorldHostileAttackEvent attack = {};
+			WorldEntitySnapshot shooter = {};
+
+			attack.hostile_entity_id = event.shooter_entity_id;
+			attack.damage = std::max(1, event.damage);
+			attack.source_x = event.x;
+			attack.source_z = event.z;
+			/* Shields care where the arrow came from: the skeleton's side. */
+			if (event.shooter_entity_id != 0U && this->world_entities_.get(
+					event.shooter_entity_id, &shooter) == FT_ERR_SUCCESS)
+			{
+				attack.source_x = shooter.state.position_x;
+				attack.source_z = shooter.state.position_z;
+			}
+			attack.ranged = true;
+			hostile_attacks.push_back(attack);
+		}
+	}
+	return (FT_ERR_SUCCESS);
+}
+
+int32_t GameSession::try_launch_equipped_bow(double power) noexcept
+{
+	if (!this->bow_in_hand())
 		return (FT_ERR_NOT_FOUND);
 	uint64_t inventory_revision = 0U;
 	int32_t result = this->player_character_.get_inventory().get_revision(
@@ -9248,7 +9389,7 @@ int32_t GameSession::try_launch_equipped_bow() noexcept
 		result = this->transaction_journal_.next_request_id(
 			WorldProjectileLaunchTransaction::journal_scope(0U), &request_id);
 	if (result == FT_ERR_SUCCESS)
-		result = this->launch_arrow(request_id, inventory_revision);
+		result = this->launch_arrow(request_id, inventory_revision, power);
 	return (result);
 }
 
@@ -12050,6 +12191,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		bool animal_state_changed = false;
 		std::vector<WorldAnimalProductionEvent> animal_production;
 		std::vector<WorldHostileAttackEvent> hostile_attacks;
+		std::vector<WorldHostileShot> hostile_shots;
 		/* Hostile mobs are simulated separately, by elapsed time rather than by
 		 * frame, so animals no longer move or attack on their behalf. */
 		const int32_t animal_result = WorldAnimalSimulation::tick(world_,
@@ -12066,7 +12208,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 			const int32_t hostile_result = hostile_mobs_.update(world_,
 				world_entities_, camera_.x, camera_.y, camera_.z,
 				delta_seconds, this->player_character_.get_hit_points() > 0
-				&& !world_.revision_barriers_active(), &mob_attacks);
+				&& !world_.revision_barriers_active(), &mob_attacks,
+				&hostile_shots);
 
 			if (hostile_result != FT_ERR_SUCCESS)
 			{
@@ -12078,13 +12221,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		}
 		{
 			const RuntimeAnalyticsTimer projectile_timer(RuntimeAnalyticsScope::SIMULATION_PROJECTILES);
-			bool projectile_state_changed = false;
-			const GameSessionSnapshotWriter snapshot_writer = {
-				&GameSession::save_snapshot_callback, this};
-			const int32_t projectile_result = WorldProjectileSimulation::tick(
-				world_, world_entities_, world_spawners_, world_items_, item_catalog_,
-				world_.current_tick, &snapshot_writer,
-				&projectile_state_changed);
+			const int32_t projectile_result = this->step_projectiles(
+				delta_seconds, hostile_attacks, hostile_shots);
 			if (projectile_result != FT_ERR_SUCCESS)
 			{
 				error_code_ = projectile_result;
@@ -12179,9 +12317,13 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 					const bool attacker_known = this->world_entities_.get(
 							attack.hostile_entity_id, &attacker) == FT_ERR_SUCCESS;
 
-					this->game_audio_.hostile_attack(attack.source_x,
-						this->camera_.y - 1.0, attack.source_z, attacker_known,
-						attacker.state.type, attack.damage);
+					if (attack.ranged)
+						this->game_audio_.arrow_hit_player();
+					else
+						this->game_audio_.hostile_attack(attack.source_x,
+							this->camera_.y - 1.0, attack.source_z,
+							attacker_known, attacker.state.type,
+							attack.damage);
 					this->game_audio_.player_hurt();
 				}
 				if (hostile_attacks_resolved
@@ -12488,11 +12630,10 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	#endif
 		}
 	}
-	if (secondary_pressed)
+	this->update_bow(delta_seconds);
+	if (secondary_pressed && !this->bow_held_)
 	{
-		int32_t interaction_error = this->try_launch_equipped_bow();
-		if (interaction_error == FT_ERR_NOT_FOUND)
-			interaction_error = this->try_place_selected_inventory_block();
+		int32_t interaction_error = this->try_place_selected_inventory_block();
 		if (interaction_error != FT_ERR_SUCCESS)
 		{
 	#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
@@ -13797,6 +13938,8 @@ void GameSession::render(ApplicationWindow &window, VoxelRenderer &renderer,
         ArmPose arm_pose = arm_.pose();
 
         arm_pose.visible = player_character_.get_hit_points() > 0;
+        arm_pose.bow_held = bow_held_;
+        arm_pose.bow_draw = static_cast<float>(bow_draw_.fraction());
         renderer.get_gpu_renderer()->set_arm_pose(arm_pose);
     }
     const bool debug_enabled = with_overlay

@@ -1,4 +1,5 @@
 #include "../../src/gpur/GpuEntityRenderer.hpp"
+#include "../../src/entities/ProjectileClock.hpp"
 #include <chrono>
 #include <cstdio>
 
@@ -113,6 +114,19 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 				static_cast<int32_t>(std::floor(state.position_y + 1.0)),
 				static_cast<int32_t>(std::floor(state.position_z)), &light_level))
 			brightness = 0.3f + 0.7f * static_cast<float>(light_level) / 15.0f;
+		if (state.type == static_cast<uint32_t>(EntityState::Kind::PROJECTILE))
+		{
+			/* Arrows move in steps; slide them along between the steps. */
+			EntityState drawn = state;
+			const double progress = ProjectileClock::progress();
+
+			drawn.position_x += drawn.velocity_x * progress;
+			drawn.position_y += drawn.velocity_y * progress;
+			drawn.position_z += drawn.velocity_z * progress;
+			EntityModel::build(_vertices, drawn, camera.x, camera.y, camera.z,
+				time_seconds, brightness);
+			continue ;
+		}
 		EntityModel::build(_vertices, state, camera.x, camera.y, camera.z,
 			time_seconds, brightness);
 	}

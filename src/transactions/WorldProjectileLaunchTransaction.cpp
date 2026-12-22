@@ -3,6 +3,7 @@
 #include "../entities/EntityState.hpp"
 #include "../entities/WorldProjectileSimulation.hpp"
 #include "../../Libft/Modules/Errno/errno.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -56,6 +57,18 @@ namespace
 		std::memcpy(&value, &bits, sizeof(value));
 		return (value);
 	}
+	/* The direction is the aim scaled by how hard the bow was drawn: a hair
+	 * over 1 at most, and not so small that the arrow would hang in the air. */
+	static bool direction_length_is_valid(
+		const GameTransactionJournal::Record &record)
+	{
+		const double x = read_double(record.payload, 68U);
+		const double y = read_double(record.payload, 76U);
+		const double z = read_double(record.payload, 84U);
+		const double length = std::sqrt(x * x + y * y + z * z);
+
+		return (length >= 0.05 && length <= 1.0001);
+	}
 	static bool payload_is_valid(const GameTransactionJournal::Record &record)
 	{
 		const uint32_t version = record.payload.size() >= 8U
@@ -88,7 +101,8 @@ namespace
 			&& std::isfinite(read_double(record.payload, 60U))
 			&& std::isfinite(read_double(record.payload, 68U))
 			&& std::isfinite(read_double(record.payload, 76U))
-			&& std::isfinite(read_double(record.payload, 84U)));
+			&& std::isfinite(read_double(record.payload, 84U))
+			&& direction_length_is_valid(record));
 	}
 	static int32_t apply_prepared(const char *snapshot_path,
 		game_character &character, WorldEntityStore &entities,
@@ -192,9 +206,17 @@ namespace
 				* PROJECTILE_SPEED;
 			projectile.velocity_z = read_double(record.payload, 84U)
 				* PROJECTILE_SPEED;
-			projectile.orientation_yaw = 0.0;
-			projectile.orientation_pitch = 0.0;
-			projectile.health = static_cast<int32_t>(bow_rule.attack_power);
+			WorldProjectileSimulation::orientation_for(projectile.velocity_x,
+				projectile.velocity_y, projectile.velocity_z,
+				&projectile.orientation_yaw, &projectile.orientation_pitch);
+			/* The direction's length is how hard the bow was drawn (1 for a
+			 * full draw, so older records keep their damage). */
+			const double draw_power = std::min(1.0, std::sqrt(
+				read_double(record.payload, 68U) * read_double(record.payload, 68U)
+				+ read_double(record.payload, 76U) * read_double(record.payload, 76U)
+				+ read_double(record.payload, 84U) * read_double(record.payload, 84U)));
+			projectile.health = std::max(1, static_cast<int32_t>(std::lround(
+				static_cast<double>(bow_rule.attack_power) * draw_power)));
 			projectile.tick = read_u64(record.payload, 24U);
 			const uint64_t owner_actor_id = read_u32(record.payload, 4U) >= 2U
 				? read_u64(record.payload, 92U) : 0U;
@@ -270,7 +292,11 @@ namespace
 			|| bow_instance_id == 0U || !std::isfinite(origin_x)
 			|| !std::isfinite(origin_y) || !std::isfinite(origin_z)
 			|| !std::isfinite(direction_x) || !std::isfinite(direction_y)
-			|| !std::isfinite(direction_z))
+			|| !std::isfinite(direction_z)
+			|| std::sqrt(direction_x * direction_x + direction_y * direction_y
+				+ direction_z * direction_z) < 0.05
+			|| std::sqrt(direction_x * direction_x + direction_y * direction_y
+				+ direction_z * direction_z) > 1.0001)
 			return (FT_ERR_INVALID_ARGUMENT);
 		try
 		{

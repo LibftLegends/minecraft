@@ -35,10 +35,14 @@ class HostileMobSimulation
 	HostileMobSimulation &operator=(const HostileMobSimulation &other);
 
 	void reset(uint64_t seed);
+	/* With `shots_out` given, skeletons shoot arrows from a distance (a shot
+	 * event instead of an instant hit); without it they keep the old
+	 * short-range hit. */
 	int32_t update(World &world, WorldEntityStore &entities, double camera_x,
 		double camera_y, double camera_z, double delta_seconds,
 		bool allow_spawning,
-		std::vector<WorldHostileAttackEvent> *attacks_out) noexcept;
+		std::vector<WorldHostileAttackEvent> *attacks_out,
+		std::vector<WorldHostileShot> *shots_out = nullptr) noexcept;
 	double clock_seconds() const noexcept;
 	uint32_t spawned_count() const noexcept;
 

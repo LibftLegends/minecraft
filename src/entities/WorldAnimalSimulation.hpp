@@ -20,6 +20,23 @@ struct WorldHostileAttackEvent
 	int32_t damage;
 	double source_x;
 	double source_z;
+	/* True for an arrow that reached the player: no mob is next to them. */
+	bool ranged = false;
+};
+
+/* A skeleton drawing its bow: where the arrow starts and the unit direction
+ * it flies in (already aimed and a little off). The game turns it into a
+ * projectile owned by the shooter. */
+struct WorldHostileShot
+{
+	uint32_t shooter_entity_id;
+	int32_t damage;
+	double origin_x;
+	double origin_y;
+	double origin_z;
+	double direction_x;
+	double direction_y;
+	double direction_z;
 };
 
 class WorldAnimalSimulation

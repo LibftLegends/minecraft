@@ -12,6 +12,11 @@ namespace
 	static const double JUMP_SPEED = 8.4;
 	static const double MAXIMUM_SUBSTEP = 0.05;
 	static const double ATTACK_COOLDOWN_SECONDS = 1.0;
+	/* A skeleton that shoots arrows reaches further and draws more slowly. */
+	static const double SKELETON_SHOT_REACH = 16.0;
+	static const double SKELETON_SHOT_COOLDOWN_SECONDS = 1.8;
+	static const double SKELETON_ARROW_SPREAD = 0.05;
+	static const double SKELETON_ARROW_LIFT_PER_BLOCK = 0.03;
 	static const double CREEPER_FUSE_SECONDS = 1.5;
 	static const double CREEPER_TRIGGER_DISTANCE = 3.0;
 	static const double CREEPER_BLAST_RADIUS = 4.5;
@@ -376,7 +381,8 @@ int32_t HostileMobSimulation::try_spawn(World &world, WorldEntityStore &entities
 int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 	double camera_x, double camera_y, double camera_z, double delta_seconds,
 	bool allow_spawning,
-	std::vector<WorldHostileAttackEvent> *attacks_out) noexcept
+	std::vector<WorldHostileAttackEvent> *attacks_out,
+	std::vector<WorldHostileShot> *shots_out) noexcept
 {
 	std::vector<WorldEntitySnapshot> nearby;
 	const double player_feet_y = camera_y - PLAYER_EYE_HEIGHT;
@@ -389,6 +395,8 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 		return (FT_ERR_INVALID_ARGUMENT);
 	if (attacks_out != nullptr)
 		attacks_out->clear();
+	if (shots_out != nullptr)
+		shots_out->clear();
 	if (dt <= 0.0)
 		return (FT_ERR_SUCCESS);
 	if (dt > 0.25)
@@ -474,7 +482,10 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 		{
 			const uint64_t now = to_millis(this->clock_seconds_);
 			const uint64_t since = state.tick <= now ? now - state.tick : 0U;
-			const bool cooled = since >= to_millis(ATTACK_COOLDOWN_SECONDS);
+			const bool shoots = shots_out != nullptr && state.type
+				== static_cast<uint32_t>(EntityState::Kind::SKELETON);
+			const bool cooled = since >= to_millis(shoots
+				? SKELETON_SHOT_COOLDOWN_SECONDS : ATTACK_COOLDOWN_SECONDS);
 
 			if (state.type == static_cast<uint32_t>(EntityState::Kind::CREEPER))
 			{
@@ -505,6 +516,15 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 					move_x = 0.0;
 					move_z = 0.0;
 				}
+			}
+			else if (shoots)
+			{
+				if (distance_flat <= SKELETON_SHOT_REACH
+					&& distance_flat >= 2.0 && std::fabs(offset_y) <= 12.0
+					&& cooled && line_of_sight(world, state.position_x,
+						state.position_y + kind.height * 0.9, state.position_z,
+						camera_x, camera_y, camera_z))
+					attacked = true;
 			}
 			else if (distance_flat <= kind.reach && std::fabs(offset_y) <= 2.2
 				&& cooled && line_of_sight(world, state.position_x,
@@ -613,7 +633,41 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 		if (entities.update(state.id, snapshot.revision, state,
 				&revision_after) != FT_ERR_SUCCESS)
 			continue ;
-		if (attacked && attacks_out != nullptr)
+		if (attacked && shots_out != nullptr && state.type
+				== static_cast<uint32_t>(EntityState::Kind::SKELETON))
+		{
+			WorldHostileShot shot = {};
+			const double origin_y = state.position_y + kind.height * 0.9;
+			double aim_x = camera_x - state.position_x;
+			double aim_y = camera_y - 0.2 - origin_y;
+			double aim_z = camera_z - state.position_z;
+			const double aim_distance = std::sqrt(aim_x * aim_x + aim_y * aim_y
+				+ aim_z * aim_z);
+			double length;
+
+			/* Aim a little high for the drop of the arrow, and miss a little. */
+			aim_y += aim_distance * SKELETON_ARROW_LIFT_PER_BLOCK;
+			aim_x += (this->next_unit() - 0.5) * 2.0 * SKELETON_ARROW_SPREAD
+				* aim_distance;
+			aim_y += (this->next_unit() - 0.5) * 2.0 * SKELETON_ARROW_SPREAD
+				* aim_distance;
+			aim_z += (this->next_unit() - 0.5) * 2.0 * SKELETON_ARROW_SPREAD
+				* aim_distance;
+			length = std::sqrt(aim_x * aim_x + aim_y * aim_y + aim_z * aim_z);
+			if (length > 1.0e-6)
+			{
+				shot.shooter_entity_id = state.id;
+				shot.damage = kind.damage + 1;
+				shot.origin_x = state.position_x;
+				shot.origin_y = origin_y;
+				shot.origin_z = state.position_z;
+				shot.direction_x = aim_x / length;
+				shot.direction_y = aim_y / length;
+				shot.direction_z = aim_z / length;
+				shots_out->push_back(shot);
+			}
+		}
+		else if (attacked && attacks_out != nullptr)
 			attacks_out->push_back({state.id, kind.damage, state.position_x,
 				state.position_z});
 	}

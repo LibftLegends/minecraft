@@ -332,6 +332,50 @@ namespace
 				mix_into(samples, click, 0, 0.5f);
 				break ;
 			}
+			case SoundId::BOW_DRAW:
+				/* Wood and string creaking as the bow bends. */
+				samples = white(noise, 0.55);
+				sweep_lowpass(samples, 260.0, 1100.0);
+				highpass(samples, 90.0);
+				envelope(samples, 0.12, 0.4);
+				add_tone(samples, 110.0, 175.0, 0.4, 0.35);
+				break ;
+			case SoundId::BOW_RELEASE:
+			{
+				std::vector<float> whoosh = white(noise, 0.4);
+
+				/* The string snaps forward and rings, with a puff of air. */
+				samples.assign(frames_for(0.4), 0.0f);
+				add_tone(samples, 230.0, 205.0, 0.11, 0.8);
+				add_tone(samples, 460.0, 410.0, 0.06, 0.35);
+				highpass(whoosh, 1500.0);
+				envelope(whoosh, 0.0, 0.035);
+				mix_into(samples, whoosh, 0, 0.5f);
+				break ;
+			}
+			case SoundId::ARROW_HIT_FLESH:
+			{
+				std::vector<float> thud = white(noise, 0.25);
+
+				samples.assign(frames_for(0.25), 0.0f);
+				add_tone(samples, 130.0, 70.0, 0.06, 0.9);
+				lowpass(thud, 800.0);
+				envelope(thud, 0.001, 0.04);
+				mix_into(samples, thud, 0, 0.7f);
+				break ;
+			}
+			case SoundId::ARROW_HIT_BLOCK:
+			{
+				std::vector<float> tick = white(noise, 0.2);
+
+				/* A short wooden knock: the shaft stops dead in the block. */
+				samples.assign(frames_for(0.2), 0.0f);
+				add_tone(samples, 620.0, 380.0, 0.025, 0.7);
+				highpass(tick, 1500.0);
+				envelope(tick, 0.0, 0.008);
+				mix_into(samples, tick, 0, 0.6f);
+				break ;
+			}
 			case SoundId::SPIDER_HISS:
 				samples = white(noise, 0.5);
 				highpass(samples, 2500.0);

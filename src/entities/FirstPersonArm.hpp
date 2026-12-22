@@ -19,6 +19,10 @@ struct ArmPose
 	/* Radians of the walking bob, and how strong it is (0 standing still). */
 	float bob_phase;
 	float bob_amount;
+	/* A bow is held up in front of the view; `bow_draw` (0 to 1) is how far
+	 * the string is pulled back, with an arrow on it while it is more than 0. */
+	bool bow_held;
+	float bow_draw;
 };
 
 class FirstPersonArm

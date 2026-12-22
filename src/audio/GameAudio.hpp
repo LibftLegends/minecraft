@@ -33,6 +33,14 @@ class GameAudio
 	void hostile_attack(double x, double y, double z, bool kind_known,
 		uint32_t kind, int32_t damage);
 
+	/* The bow: the string creaking back, the arrow loosed (louder for a
+	 * harder pull), and where arrows land. */
+	void bow_draw();
+	void bow_release(float power);
+	void arrow_hit_mob(double x, double y, double z, bool lethal);
+	void arrow_hit_block(double x, double y, double z);
+	void arrow_hit_player();
+
 	/* The footstep sound for the block a player stands on. */
 	static SoundId footstep_for_block(uint32_t block_id);
 	static SoundId sound_for_hostile_attack(bool kind_known, uint32_t kind,

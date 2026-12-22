@@ -124,7 +124,7 @@ class GpuWorldRenderer
 	SkyUniforms _sky_uniforms;
 	bool _debug_capture_done = false;
 	bool _underwater = false;
-	ArmPose _arm_pose = {false, 0.0f, 0.0f, 0.0f};
+	ArmPose _arm_pose = {false, 0.0f, 0.0f, 0.0f, false, 0.0f};
 	GLint _u_fog_color = -1;
 	GLint _u_sun_dir = -1;
 	GLint _u_daylight = -1;

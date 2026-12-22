@@ -164,6 +164,30 @@ namespace
 		return (part);
 	}
 
+	/* An arrow in flight: a wooden shaft, a grey head and white feathers,
+	 * pitched along its flight; its yaw is applied with the rest of the model.
+	 * It is centred on the arrow's position and about 0.8 blocks long. */
+	static void build_arrow(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state)
+	{
+		const Colour wood = {0.58f, 0.42f, 0.22f};
+		const Colour iron = {0.62f, 0.62f, 0.66f};
+		const Colour feather = {0.92f, 0.92f, 0.88f};
+		const double pitch = -state.orientation_pitch;
+		Part shaft = make_part(0.0, 0.0, 0.0, 0.014, 0.014, 0.36, wood);
+		Part head = make_part(0.0, 0.0, 0.40, 0.03, 0.03, 0.05, iron);
+		Part flat = make_part(0.0, 0.0, -0.31, 0.05, 0.006, 0.08, feather);
+		Part upright = make_part(0.0, 0.0, -0.31, 0.006, 0.05, 0.08, feather);
+		Part *parts[4] = {&shaft, &head, &flat, &upright};
+
+		for (Part *part : parts)
+		{
+			part->pivot = {0.0, 0.0, 0.0};
+			part->swing_x = pitch;
+			emit_box(out, transform, *part);
+		}
+	}
+
 	/* How far the legs swing: a walk cycle while moving, still when idle. */
 	static double walk_swing(const EntityState &state, double time_seconds)
 	{
@@ -337,7 +361,8 @@ bool EntityModel::is_modelled(uint32_t type) noexcept
 		|| type == static_cast<uint32_t>(EntityState::Kind::CREEPER)
 		|| type == static_cast<uint32_t>(EntityState::Kind::SKELETON)
 		|| type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
-		|| type == static_cast<uint32_t>(EntityState::Kind::PLAYER));
+		|| type == static_cast<uint32_t>(EntityState::Kind::PLAYER)
+		|| type == static_cast<uint32_t>(EntityState::Kind::PROJECTILE));
 }
 
 void EntityModel::build(std::vector<EntityModelVertex> &out,
@@ -360,7 +385,8 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 	transform.tilt_cos = (dead && !transform.flipped) ? 0.0 : 1.0;
 	transform.tilt_sin = (dead && !transform.flipped) ? -1.0 : 0.0;
 	/* The model is 2 blocks tall; the collision box is 1.8 for most mobs. */
-	transform.scale = state.type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
+	transform.scale = (state.type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
+		|| state.type == static_cast<uint32_t>(EntityState::Kind::PROJECTILE))
 		? 1.0 : 0.9;
 	transform.base_x = state.position_x - origin_x;
 	transform.base_y = state.position_y - origin_y;
@@ -388,6 +414,9 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 			break ;
 		case static_cast<uint32_t>(EntityState::Kind::PLAYER):
 			build_player(out, transform, state, time_seconds);
+			break ;
+		case static_cast<uint32_t>(EntityState::Kind::PROJECTILE):
+			build_arrow(out, transform, state);
 			break ;
 		default:
 			build_spider(out, transform, state, time_seconds);

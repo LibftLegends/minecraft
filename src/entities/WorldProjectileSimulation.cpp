@@ -13,9 +13,34 @@
 namespace
 {
 	static const uint32_t PROJECTILE_QUERY_LIMIT = 128U;
-	static const double PROJECTILE_COLLISION_RADIUS = 0.55;
+	static const double PROJECTILE_QUERY_RADIUS = 2.4;
+	static const double PROJECTILE_HIT_MARGIN = 0.12;
 	static const double PROJECTILE_MAXIMUM_SPEED = 1.5;
 	static const double PROJECTILE_GRAVITY_PER_TICK = 0.02;
+
+	/* The box an arrow can hit: feet position plus these sizes. */
+	struct HitBox
+	{
+		double half_width;
+		double height;
+	};
+
+	static HitBox hit_box_for(uint32_t type) noexcept
+	{
+		if (type == static_cast<uint32_t>(EntityState::Kind::SPIDER))
+			return {0.55, 0.9};
+		if (type == static_cast<uint32_t>(EntityState::Kind::CREEPER))
+			return {0.35, 1.7};
+		if (type == static_cast<uint32_t>(EntityState::Kind::SKELETON))
+			return {0.35, 1.9};
+		if (type == static_cast<uint32_t>(EntityState::Kind::CHICKEN))
+			return {0.3, 0.7};
+		if (type == static_cast<uint32_t>(EntityState::Kind::PIG)
+			|| type == static_cast<uint32_t>(EntityState::Kind::SHEEP)
+			|| type == static_cast<uint32_t>(EntityState::Kind::COW))
+			return {0.5, 1.4};
+		return {0.4, 1.8};
+	}
 
 	static bool projectile_coordinate_is_representable(double coordinate) noexcept
 	{
@@ -42,16 +67,71 @@ namespace
 	}
 }
 
+const double WorldProjectileSimulation::PLAYER_HALF_WIDTH = 0.4;
+const double WorldProjectileSimulation::PLAYER_HEIGHT = 1.8;
+
+bool WorldProjectileSimulation::is_hostile_owner(
+	uint64_t owner_actor_id) noexcept
+{
+	return ((owner_actor_id & 0xFFFF000000000000ULL) == HOSTILE_OWNER_BASE);
+}
+
+uint64_t WorldProjectileSimulation::hostile_owner_for(
+	uint32_t shooter_entity_id) noexcept
+{
+	return (HOSTILE_OWNER_BASE | static_cast<uint64_t>(shooter_entity_id));
+}
+
+uint32_t WorldProjectileSimulation::shooter_of(uint64_t owner_actor_id) noexcept
+{
+	if (!is_hostile_owner(owner_actor_id))
+		return (0U);
+	return (static_cast<uint32_t>(owner_actor_id & 0xFFFFFFFFULL));
+}
+
+void WorldProjectileSimulation::orientation_for(double velocity_x,
+	double velocity_y, double velocity_z, double *yaw_out,
+	double *pitch_out) noexcept
+{
+	const double flat = std::sqrt(velocity_x * velocity_x
+		+ velocity_z * velocity_z);
+
+	if (yaw_out != nullptr)
+		*yaw_out = flat > 1.0e-9 ? std::atan2(velocity_x, velocity_z) : 0.0;
+	if (pitch_out != nullptr)
+		*pitch_out = std::atan2(velocity_y, flat);
+}
+
 int32_t WorldProjectileSimulation::tick(World &world,
 	WorldEntityStore &entities, WorldSpawnerStore &spawners,
 	WorldItemStore &items,
 	MinecraftItemCatalog &catalog, uint64_t server_tick,
 	const GameSessionSnapshotWriter *snapshot_writer,
-	bool *state_changed_out) noexcept
+	bool *state_changed_out, const WorldProjectileTarget *player,
+	std::vector<WorldProjectileEvent> *events_out) noexcept
 {
 	if (state_changed_out == nullptr || snapshot_writer == nullptr)
 		return (FT_ERR_INVALID_ARGUMENT);
 	*state_changed_out = false;
+	if (events_out != nullptr)
+		events_out->clear();
+	std::vector<WorldProjectileEvent> staged_events;
+	const auto note_event = [&](WorldProjectileEvent::Kind kind, double x,
+		double y, double z, uint32_t target_type, bool lethal, int32_t damage,
+		uint64_t owner) noexcept
+	{
+		WorldProjectileEvent event = {};
+
+		event.kind = kind;
+		event.x = x;
+		event.y = y;
+		event.z = z;
+		event.target_type = target_type;
+		event.lethal = lethal;
+		event.damage = damage;
+		event.shooter_entity_id = WorldProjectileSimulation::shooter_of(owner);
+		staged_events.push_back(event);
+	};
 	std::vector<WorldEntitySnapshot> projectiles;
 	int32_t result = entities.snapshot_projectiles(MAXIMUM_ACTIVE_PROJECTILES,
 		projectiles);
@@ -119,16 +199,24 @@ int32_t WorldProjectileSimulation::tick(World &world,
 			result = capture_world_backup();
 			if (result != FT_ERR_SUCCESS)
 				return (rollback(result));
-			result = drop_projectile_item(items, catalog, projectile.state,
-				server_tick);
+			result = WorldProjectileSimulation::is_hostile_owner(
+				projectile.owner_actor_id) ? FT_ERR_SUCCESS
+				: drop_projectile_item(items, catalog, projectile.state,
+					server_tick);
 			if (result == FT_ERR_SUCCESS)
 				result = entities.despawn(projectile.state.id,
 					projectile.revision);
 			if (result != FT_ERR_SUCCESS)
 				return (rollback(result));
+			note_event(WorldProjectileEvent::EXPIRED,
+				projectile.state.position_x, projectile.state.position_y,
+				projectile.state.position_z, 0U, false, 0,
+				projectile.owner_actor_id);
 			changed = true;
 			continue ;
 		}
+		const bool hostile_arrow = WorldProjectileSimulation::is_hostile_owner(
+			projectile.owner_actor_id);
 		EntityState next_state = projectile.state;
 		const double start_x = next_state.position_x;
 		const double start_y = next_state.position_y;
@@ -232,20 +320,63 @@ int32_t WorldProjectileSimulation::tick(World &world,
 			result = capture_world_backup();
 			if (result != FT_ERR_SUCCESS)
 				return (rollback(result));
-			result = barrier_hit && discard_projectile ? FT_ERR_SUCCESS
+			result = (barrier_hit && discard_projectile) || hostile_arrow
+				? FT_ERR_SUCCESS
 				: drop_projectile_item(items, catalog, next_state, server_tick);
 			if (result == FT_ERR_SUCCESS)
 				result = entities.despawn(projectile.state.id,
 					projectile.revision);
 			if (result != FT_ERR_SUCCESS)
 				return (rollback(result));
+			note_event(WorldProjectileEvent::HIT_BLOCK, next_state.position_x,
+				next_state.position_y, next_state.position_z, 0U, false, 0,
+				projectile.owner_actor_id);
 			changed = true;
 			continue ;
+		}
+		if (hostile_arrow)
+		{
+			/* A monster's arrow only ever hurts the player. */
+			bool player_hit = false;
+
+			for (uint32_t sample_index = 1U;
+				player != nullptr && player->alive && !player_hit
+				&& sample_index <= sample_count; ++sample_index)
+			{
+				const double fraction = static_cast<double>(sample_index)
+					/ sample_count;
+				const double sample_x = start_x + travel_x * fraction;
+				const double sample_y = start_y + travel_y * fraction;
+				const double sample_z = start_z + travel_z * fraction;
+
+				player_hit = std::fabs(sample_x - player->feet_x)
+						<= WorldProjectileSimulation::PLAYER_HALF_WIDTH
+					&& std::fabs(sample_z - player->feet_z)
+						<= WorldProjectileSimulation::PLAYER_HALF_WIDTH
+					&& sample_y >= player->feet_y
+					&& sample_y <= player->feet_y
+						+ WorldProjectileSimulation::PLAYER_HEIGHT;
+			}
+			if (player_hit)
+			{
+				result = capture_world_backup();
+				if (result == FT_ERR_SUCCESS)
+					result = entities.despawn(projectile.state.id,
+						projectile.revision);
+				if (result != FT_ERR_SUCCESS)
+					return (rollback(result));
+				note_event(WorldProjectileEvent::HIT_PLAYER, next_state.position_x,
+					next_state.position_y, next_state.position_z, 0U, false,
+					projectile.state.health, projectile.owner_actor_id);
+				changed = true;
+				continue ;
+			}
 		}
 		WorldEntitySnapshot hit_entity = {};
 		bool entity_hit = false;
 		for (uint32_t sample_index = 1U;
-			sample_index <= sample_count && !entity_hit; ++sample_index)
+			sample_index <= sample_count && !entity_hit && !hostile_arrow;
+			++sample_index)
 		{
 			const double fraction = static_cast<double>(sample_index)
 				/ sample_count;
@@ -253,13 +384,14 @@ int32_t WorldProjectileSimulation::tick(World &world,
 			const double sample_y = start_y + travel_y * fraction;
 			const double sample_z = start_z + travel_z * fraction;
 			std::vector<WorldEntitySnapshot> nearby_entities;
+			/* Mobs are found by their feet, so look as far as the tallest
+			 * one reaches before testing the arrow against each one's box. */
 			result = entities.query_radius(sample_x, sample_y, sample_z,
-				PROJECTILE_COLLISION_RADIUS, PROJECTILE_QUERY_LIMIT,
+				PROJECTILE_QUERY_RADIUS, PROJECTILE_QUERY_LIMIT,
 				nearby_entities);
 			if (result != FT_ERR_SUCCESS)
 				return (rollback(result));
-			double nearest_distance_squared =
-				PROJECTILE_COLLISION_RADIUS * PROJECTILE_COLLISION_RADIUS;
+			double nearest_distance_squared = 1.0e30;
 			for (const WorldEntitySnapshot &candidate : nearby_entities)
 			{
 				if (candidate.state.id == projectile.state.id
@@ -269,15 +401,21 @@ int32_t WorldProjectileSimulation::tick(World &world,
 						EntityState::Kind::PLAYER)
 					|| candidate.state.type == static_cast<uint32_t>(
 						EntityState::Kind::BOAT)
-					|| candidate.state.health <= 0)
+					|| candidate.state.health <= 0
+					|| candidate.item_instance_id != 0U)
 					continue ;
+				const HitBox box = hit_box_for(candidate.state.type);
 				const double delta_x = candidate.state.position_x - sample_x;
-				const double delta_y = candidate.state.position_y + 0.8
-					- sample_y;
+				const double delta_y = candidate.state.position_y
+					+ box.height * 0.5 - sample_y;
 				const double delta_z = candidate.state.position_z - sample_z;
 				const double distance_squared = delta_x * delta_x
 					+ delta_y * delta_y + delta_z * delta_z;
-				if (distance_squared <= nearest_distance_squared)
+				const double reach = box.half_width + PROJECTILE_HIT_MARGIN;
+				if (std::fabs(delta_x) <= reach && std::fabs(delta_z) <= reach
+					&& std::fabs(delta_y) <= box.height * 0.5
+						+ PROJECTILE_HIT_MARGIN
+					&& distance_squared <= nearest_distance_squared)
 				{
 					nearest_distance_squared = distance_squared;
 					hit_entity = candidate;
@@ -345,9 +483,18 @@ int32_t WorldProjectileSimulation::tick(World &world,
 					projectile.revision);
 			if (result != FT_ERR_SUCCESS)
 				return (rollback(result));
+			note_event(WorldProjectileEvent::HIT_MOB, hit_entity.state.position_x,
+				hit_entity.state.position_y
+					+ hit_box_for(hit_entity.state.type).height * 0.5,
+				hit_entity.state.position_z,
+				hit_entity.state.type, damaged.state.health == 0,
+				projectile.state.health, projectile.owner_actor_id);
 			changed = true;
 			continue ;
 		}
+		WorldProjectileSimulation::orientation_for(next_state.velocity_x,
+			next_state.velocity_y, next_state.velocity_z,
+			&next_state.orientation_yaw, &next_state.orientation_pitch);
 		uint64_t new_revision = 0U;
 		result = entities.update(projectile.state.id, projectile.revision,
 			next_state, &new_revision);
@@ -364,5 +511,7 @@ int32_t WorldProjectileSimulation::tick(World &world,
 			return (rollback(result));
 	}
 	*state_changed_out = changed;
+	if (events_out != nullptr)
+		*events_out = std::move(staged_events);
 	return (FT_ERR_SUCCESS);
 }

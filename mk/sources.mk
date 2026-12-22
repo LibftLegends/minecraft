@@ -41,6 +41,7 @@ SRC = \
     src/movement/PlayerMovement.cpp \
     src/movement/SprintTracker.cpp \
     src/player/PlayerRoster.cpp \
+    src/player/BowDraw.cpp \
     src/player/LavaBurn.cpp \
     src/physics/PlayerGeometry.cpp \
     src/physics/PlayerGround.cpp \
@@ -76,6 +77,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/BowValidator.cpp \
     src/validators/CraftingValidator.cpp \
     src/validators/PlantValidator.cpp \
     src/validators/FluidValidator.cpp \
@@ -169,6 +171,7 @@ SRC = \
 	src/entities/HostileMobSimulation.cpp \
 	src/entities/EntityModel.cpp \
 	src/entities/FirstPersonArm.cpp \
+	src/entities/ProjectileClock.cpp \
 	src/entities/WorldProjectileSimulation.cpp \
 	src/entities/WorldSpawnerStore.cpp \
     src/entities/WorldItemStore.cpp \

@@ -10,6 +10,8 @@
 #include "../../src/world/PlantGrowth.hpp"
 #include "../../src/player/PlayerRoster.hpp"
 #include "../../src/player/LavaBurn.hpp"
+#include "../../src/player/BowDraw.hpp"
+#include "../../src/entities/WorldProjectileSimulation.hpp"
 #include "../../src/entities/FirstPersonArm.hpp"
 #include "../../src/world/World.hpp"
 #include "../../src/world/WorldSaveCatalog.hpp"
@@ -797,7 +799,7 @@ class GameSession
 		uint64_t expected_entity_revision,
 		MinecraftCombatActionResult *result_out) noexcept;
 	int32_t launch_arrow(uint64_t request_id,
-		uint64_t expected_inventory_revision) noexcept;
+		uint64_t expected_inventory_revision, double power = 1.0) noexcept;
 	int32_t set_shield_guarding_internal(bool guarding) noexcept;
 	static bool character_state_revision_provider_callback(
 		const game_character &character, uint64_t *revision_out,
@@ -838,8 +840,18 @@ class GameSession
 		uint32_t target_entity_id, uint64_t expected_entity_revision,
 		MinecraftCombatActionResult *result_out) noexcept;
 	int32_t launch_arrow_internal(uint64_t actor_id, uint64_t request_id,
-		uint64_t expected_inventory_revision) noexcept;
-	int32_t try_launch_equipped_bow() noexcept;
+		uint64_t expected_inventory_revision, double power = 1.0) noexcept;
+	/* Shoots one arrow with the power of the pull (0 to 1). */
+	int32_t try_launch_equipped_bow(double power) noexcept;
+	/* True while a bow is in the main hand. */
+	bool bow_in_hand() noexcept;
+	/* Advances the bow's pull and shoots when the string is let go. */
+	void update_bow(double delta_seconds) noexcept;
+	/* Moves the arrows in flight, once per fixed step, and reacts to what they
+	 * hit. Skeleton shots become new arrows here. */
+	int32_t step_projectiles(double delta_seconds,
+		std::vector<WorldHostileAttackEvent> &hostile_attacks,
+		const std::vector<WorldHostileShot> &shots) noexcept;
 	int32_t query_equipped_armor_cached(uint32_t *armor_points_out) noexcept;
 	int32_t query_main_hand_equipment_rule_cached(const game_item &item,
 		MinecraftEquipmentRule *rule_out) noexcept;
@@ -975,6 +987,9 @@ class GameSession
     FluidSimulation fluids_;
     PlantGrowth plants_;
     LavaBurn lava_burn_;
+    BowDraw bow_draw_;
+    bool bow_held_ = false;
+    double projectile_accumulator_ = 0.0;
     bool player_list_visible_ = false;
     uint32_t music_biome_ = 0U;
     int32_t music_biome_x_ = 0;
