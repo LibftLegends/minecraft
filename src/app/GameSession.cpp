@@ -2640,6 +2640,7 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
      * device only means silence. */
     (void)audio_.initialize(window.is_gpu_mode());
     game_audio_.bind(&audio_);
+    game_audio_.bind_world(&world_);
     game_audio_.reset();
     if (window.is_gpu_mode() && window.get_gpu_window() && renderer.get_gpu_renderer() == nullptr)
     {
@@ -9386,6 +9387,51 @@ int32_t GameSession::step_projectiles(double delta_seconds,
 	return (FT_ERR_SUCCESS);
 }
 
+void GameSession::play_mob_ambience(double delta_seconds) noexcept
+{
+	static const double INTERVAL = 1.0;
+	static const double RANGE = 28.0;
+	std::vector<WorldEntitySnapshot> nearby;
+	std::set<uint32_t> fusing_now;
+
+	if (!(delta_seconds > 0.0))
+		return ;
+	this->mob_ambience_timer_ += delta_seconds;
+	if (this->mob_ambience_timer_ < INTERVAL)
+		return ;
+	this->mob_ambience_timer_ = 0.0;
+	if (this->world_entities_.query_radius(this->camera_.x, this->camera_.y,
+			this->camera_.z, RANGE, 64U, nearby) != FT_ERR_SUCCESS)
+		return ;
+	for (const WorldEntitySnapshot &snapshot : nearby)
+	{
+		const EntityState &state = snapshot.state;
+
+		if (state.health <= 0)
+			continue ;
+		this->mob_ambience_state_ = this->mob_ambience_state_ * 1664525U
+			+ 1013904223U + state.id;
+		if (state.type == static_cast<uint32_t>(EntityState::Kind::CREEPER)
+			&& state.action_state == static_cast<uint32_t>(
+				EntityState::ActionState::ATTACKING))
+		{
+			fusing_now.insert(state.id);
+			if (this->fusing_creepers_.count(state.id) == 0U)
+				this->game_audio_.creeper_fuse(state.position_x,
+					state.position_y, state.position_z);
+			continue ;
+		}
+		/* A zombie groans about every ten seconds, a spider hisses less. */
+		if ((state.type == static_cast<uint32_t>(EntityState::Kind::ZOMBIE)
+				&& (this->mob_ambience_state_ >> 16U) % 10U == 0U)
+			|| (state.type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
+				&& (this->mob_ambience_state_ >> 16U) % 16U == 0U))
+			this->game_audio_.mob_ambient(state.type, state.position_x,
+				state.position_y, state.position_z);
+	}
+	this->fusing_creepers_.swap(fusing_now);
+}
+
 int32_t GameSession::try_open_trade() noexcept
 {
 	static const double REACH = 3.5;
@@ -12409,6 +12455,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 			for (const VillagerEvent &event : villager_events)
 				this->game_audio_.villager_talk(event.x, event.y, event.z);
 		}
+		this->play_mob_ambience(delta_seconds);
 		if (!animal_production.empty()
 			&& this->process_animal_production(animal_production)
 				!= FT_ERR_SUCCESS)

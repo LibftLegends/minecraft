@@ -26,6 +26,14 @@ class AudioMixer
 		float pan;
 		float pitch;
 		bool loop;
+		/* Hear the voice with two ears: the far ear is late and duller, and
+		 * `darkness` and `front` shape the sound as SpatialResult describes.
+		 * Off, the voice is panned only, as before. */
+		bool binaural = false;
+		float front = 1.0f;
+		float darkness = 0.0f;
+		float delay_left = 0.0f;
+		float delay_right = 0.0f;
 	};
 
 	AudioMixer();
@@ -40,6 +48,9 @@ class AudioMixer
 	/* Moves a voice's gain and pan towards new targets; ramp_seconds is how
 	 * long the glide takes. Returns false for an unknown voice. */
 	bool set_voice(uint32_t id, float gain, float pan, float ramp_seconds);
+	/* Moves a binaural voice's ear cues (see VoiceParameters). */
+	bool set_voice_cues(uint32_t id, float front, float darkness,
+		float delay_left, float delay_right);
 	/* Fades a voice to silence over `fade_seconds`, then frees it. */
 	void stop(uint32_t id, float fade_seconds);
 	bool is_playing(uint32_t id) const;
@@ -66,6 +77,13 @@ class AudioMixer
 		bool stopping;
 		bool active;
 		uint64_t age;
+		bool binaural;
+		float front;
+		float darkness;
+		float delay_left;
+		float delay_right;
+		float filter_left;
+		float filter_right;
 	};
 
 	std::vector<Voice> _voices;

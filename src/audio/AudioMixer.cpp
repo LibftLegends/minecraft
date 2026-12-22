@@ -5,6 +5,45 @@
 
 namespace
 {
+	/* One sample of a buffer at a fractional position; before the start it is
+	 * silent (or wraps around for a looping sound), past the end it holds the
+	 * last value. */
+	static float sample_at(const std::vector<float> &samples, double position,
+		bool loop)
+	{
+		const double length = static_cast<double>(samples.size());
+		double whole;
+		double fraction;
+		std::size_t first;
+		std::size_t second;
+
+		if (samples.empty())
+			return (0.0f);
+		if (position < 0.0)
+		{
+			if (!loop)
+				return (0.0f);
+			position = std::fmod(position, length) + length;
+		}
+		if (position >= length)
+			position = loop ? std::fmod(position, length) : length - 1.0;
+		whole = std::floor(position);
+		fraction = position - whole;
+		first = static_cast<std::size_t>(whole);
+		second = first + 1;
+		if (second >= samples.size())
+			second = loop ? 0 : first;
+		return (samples[first] + (samples[second] - samples[first])
+			* static_cast<float>(fraction));
+	}
+
+	/* The one-pole low-pass coefficient for a cutoff in hertz. */
+	static float filter_alpha(float cutoff)
+	{
+		return (1.0f - std::exp(-6.2831853f * cutoff
+			/ static_cast<float>(AudioMixer::SAMPLE_RATE)));
+	}
+
 	static float step_towards(float current, float target, float ramp_seconds)
 	{
 		float frames = ramp_seconds * static_cast<float>(AudioMixer::SAMPLE_RATE);
@@ -81,6 +120,13 @@ uint32_t AudioMixer::play(const std::shared_ptr<const SoundBuffer> &sound,
 	voice.stopping = false;
 	voice.active = true;
 	voice.age = _clock++;
+	voice.binaural = parameters.binaural;
+	voice.front = parameters.front;
+	voice.darkness = parameters.darkness;
+	voice.delay_left = parameters.delay_left;
+	voice.delay_right = parameters.delay_right;
+	voice.filter_left = 0.0f;
+	voice.filter_right = 0.0f;
 	for (Voice &candidate : _voices)
 		if (!candidate.active)
 		{
@@ -118,6 +164,21 @@ bool AudioMixer::set_voice(uint32_t id, float gain, float pan, float ramp_second
 	voice->gain_step = step_towards(voice->gain, gain, ramp_seconds);
 	voice->pan_target = pan;
 	voice->pan_step = step_towards(voice->pan, pan, ramp_seconds);
+	return (true);
+}
+
+bool AudioMixer::set_voice_cues(uint32_t id, float front, float darkness,
+	float delay_left, float delay_right)
+{
+	Voice *voice = find(id);
+
+	if (voice == nullptr)
+		return (false);
+	voice->binaural = true;
+	voice->front = front;
+	voice->darkness = darkness;
+	voice->delay_left = delay_left;
+	voice->delay_right = delay_right;
 	return (true);
 }
 
@@ -232,8 +293,52 @@ void AudioMixer::render(float *stereo, int32_t frames)
 			sample = samples[first] + (samples[second] - samples[first])
 				* static_cast<float>(fraction);
 			SpatialAudio::stereo_gains(voice.pan, &left_gain, &right_gain);
-			stereo[frame * 2] += sample * voice.gain * left_gain;
-			stereo[frame * 2 + 1] += sample * voice.gain * right_gain;
+			if (voice.binaural)
+			{
+				/* Each ear hears the sound at its own moment and through its
+				 * own filter: the ear turned away from the source is late
+				 * (the head is in the way, 0.66 ms at most) and loses its
+				 * highs. */
+				const float side = voice.pan < 0.0f ? -voice.pan : voice.pan;
+				const float dark_left = std::min(1.0f, voice.darkness
+					+ (voice.pan > 0.0f ? 0.45f * side : 0.0f));
+				const float dark_right = std::min(1.0f, voice.darkness
+					+ (voice.pan < 0.0f ? 0.45f * side : 0.0f));
+				float heard_left = sample_at(samples, voice.position
+					- static_cast<double>(voice.delay_left
+						* static_cast<float>(SAMPLE_RATE)) * voice.pitch,
+					voice.loop);
+				float heard_right = sample_at(samples, voice.position
+					- static_cast<double>(voice.delay_right
+						* static_cast<float>(SAMPLE_RATE)) * voice.pitch,
+					voice.loop);
+
+				if (dark_left > 0.001f)
+				{
+					voice.filter_left += filter_alpha(
+						SpatialAudio::cutoff_for_darkness(dark_left))
+						* (heard_left - voice.filter_left);
+					heard_left = voice.filter_left;
+				}
+				else
+					voice.filter_left = heard_left;
+				if (dark_right > 0.001f)
+				{
+					voice.filter_right += filter_alpha(
+						SpatialAudio::cutoff_for_darkness(dark_right))
+						* (heard_right - voice.filter_right);
+					heard_right = voice.filter_right;
+				}
+				else
+					voice.filter_right = heard_right;
+				stereo[frame * 2] += heard_left * voice.gain * left_gain;
+				stereo[frame * 2 + 1] += heard_right * voice.gain * right_gain;
+			}
+			else
+			{
+				stereo[frame * 2] += sample * voice.gain * left_gain;
+				stereo[frame * 2 + 1] += sample * voice.gain * right_gain;
+			}
 			voice.position += static_cast<double>(voice.pitch);
 		}
 	}

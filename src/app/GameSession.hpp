@@ -45,6 +45,7 @@
 #include "../../src/cards/RegenerationWorldRules.hpp"
 #include "../../Libft/Modules/Game/game_character.hpp"
 #include <array>
+#include <set>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -851,6 +852,9 @@ class GameSession
 		MinecraftCombatActionResult *result_out) noexcept;
 	int32_t launch_arrow_internal(uint64_t actor_id, uint64_t request_id,
 		uint64_t expected_inventory_revision, double power = 1.0) noexcept;
+	/* Once a second: the groans, hisses and fuses of the hostile mobs near
+	 * the player, from where each one is. */
+	void play_mob_ambience(double delta_seconds) noexcept;
 	/* Looks for a villager within reach in the line of sight and, if there is
 	 * one, makes it the one to trade with. */
 	int32_t try_open_trade() noexcept;
@@ -1001,6 +1005,9 @@ class GameSession
     PlantGrowth plants_;
     LavaBurn lava_burn_;
     VillagerSimulation villagers_;
+    double mob_ambience_timer_ = 0.0;
+    uint32_t mob_ambience_state_ = 1U;
+    std::set<uint32_t> fusing_creepers_;
     uint32_t trade_villager_id_ = 0U;
     bool trade_open_ = false;
     uint64_t trade_request_counter_ = 0U;

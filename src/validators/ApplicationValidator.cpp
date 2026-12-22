@@ -106,6 +106,11 @@ int ApplicationValidator::validate_animation()
 	return (AnimationValidator().validate());
 }
 
+int ApplicationValidator::validate_stereo()
+{
+	return (StereoValidator().validate());
+}
+
 int ApplicationValidator::validate_villages()
 {
 	return (VillageValidator().validate());
@@ -328,6 +333,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] animation failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] stereo: begin\n");
+	error_code = ApplicationValidator::validate_stereo();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] stereo failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] villages: begin\n");

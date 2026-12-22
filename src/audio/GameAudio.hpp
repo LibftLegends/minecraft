@@ -21,6 +21,8 @@ class GameAudio
 	GameAudio &operator=(const GameAudio &other);
 
 	void bind(AudioSystem *audio);
+	/* With a world, sounds heard through blocks are quieter and duller. */
+	void bind_world(const World *world);
 	void reset();
 	/* Call once a frame after the player has moved. `previous_x/z` is where
 	 * the camera was before this frame's movement. */
@@ -40,6 +42,13 @@ class GameAudio
 	void arrow_hit_mob(double x, double y, double z, bool lethal);
 	void arrow_hit_block(double x, double y, double z);
 	void arrow_hit_player();
+	/* How much of the way from the listener to a point is solid rock, 0 (open
+	 * air) to 1 (four blocks or more). 0 without a world. */
+	float occlusion_to(double x, double y, double z) const;
+	/* The sounds mobs make by themselves: a zombie's groan, a spider's hiss
+	 * and a creeper's fuse, from where they are. */
+	void mob_ambient(uint32_t kind, double x, double y, double z);
+	void creeper_fuse(double x, double y, double z);
 	/* Villagers: a mutter from where one stands, and the answer to a trade. */
 	void villager_talk(double x, double y, double z);
 	void trade_result(bool accepted);
@@ -51,6 +60,7 @@ class GameAudio
 
   private:
 	AudioSystem *_audio;
+	const World *_world;
 	MovementSounds _movement;
 	uint32_t _variation;
 

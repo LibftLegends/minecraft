@@ -121,19 +121,24 @@ float AudioSystem::master_volume() const
 }
 
 uint32_t AudioSystem::play_at(const std::shared_ptr<const SoundBuffer> &sound,
-	double x, double y, double z, float volume, float pitch)
+	double x, double y, double z, float volume, float pitch, float occlusion)
 {
 	std::lock_guard<std::mutex> lock(_mutex);
 	AudioMixer::VoiceParameters parameters;
 	SpatialResult placed;
 
-	placed = SpatialAudio::compute(_listener, x, y, z);
+	placed = SpatialAudio::compute_occluded(_listener, x, y, z, occlusion);
 	parameters.gain = placed.gain * volume;
 	if (parameters.gain < 0.002f)
 		return (0U);
 	parameters.pan = placed.pan;
 	parameters.pitch = pitch;
 	parameters.loop = false;
+	parameters.binaural = true;
+	parameters.front = placed.front;
+	parameters.darkness = placed.darkness;
+	parameters.delay_left = placed.delay_left;
+	parameters.delay_right = placed.delay_right;
 	return (_mixer.play(sound, parameters));
 }
 

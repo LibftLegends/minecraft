@@ -78,6 +78,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/StereoValidator.cpp \
     src/validators/VillageValidator.cpp \
     src/validators/BowValidator.cpp \
     src/validators/CraftingValidator.cpp \

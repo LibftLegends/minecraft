@@ -75,6 +75,8 @@ int ApplicationBootstrap::run_validators(const ApplicationOptions &options)
 		return (ApplicationValidator::validate_interface());
 	if (options.validate_animation_mode)
 		return (ApplicationValidator::validate_animation());
+	if (options.validate_stereo_mode)
+		return (ApplicationValidator::validate_stereo());
 	if (options.validate_villages_mode)
 		return (ApplicationValidator::validate_villages());
 	if (options.validate_bow_mode)

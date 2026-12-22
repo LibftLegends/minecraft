@@ -42,7 +42,7 @@ class AudioSystem
 	 * from the listener's point of view. Returns the voice id, or 0 when the
 	 * sound is too far to hear or could not start. */
 	uint32_t play_at(const std::shared_ptr<const SoundBuffer> &sound, double x,
-		double y, double z, float volume, float pitch);
+		double y, double z, float volume, float pitch, float occlusion = 0.0f);
 	/* A sound that belongs to the listener (footsteps, UI): no distance. */
 	uint32_t play_local(const std::shared_ptr<const SoundBuffer> &sound,
 		float volume, float pitch);

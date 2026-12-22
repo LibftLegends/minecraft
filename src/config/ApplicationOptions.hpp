@@ -32,6 +32,7 @@ class ApplicationOptions
 	bool validate_audio_mode;
 	bool validate_interface_mode;
 	bool validate_animation_mode;
+	bool validate_stereo_mode;
 	bool validate_villages_mode;
 	bool validate_bow_mode;
 	bool validate_crafting_mode;

@@ -2,13 +2,15 @@
 #include "../entities/EntityState.hpp"
 #include "../movement/PlayerMovement.hpp"
 #include "../physics/PlayerGeometry.hpp"
+#include <algorithm>
 #include <cmath>
 
-GameAudio::GameAudio() : _audio(nullptr), _variation(12345U)
+GameAudio::GameAudio() : _audio(nullptr), _world(nullptr), _variation(12345U)
 {
 }
 
-GameAudio::GameAudio(const GameAudio &other) : _audio(nullptr), _variation(12345U)
+GameAudio::GameAudio(const GameAudio &other) : _audio(nullptr),
+	_world(nullptr), _variation(12345U)
 {
 	(void)other;
 }
@@ -26,6 +28,76 @@ GameAudio &GameAudio::operator=(const GameAudio &other)
 void GameAudio::bind(AudioSystem *audio)
 {
 	_audio = audio;
+}
+
+void GameAudio::bind_world(const World *world)
+{
+	_world = world;
+}
+
+float GameAudio::occlusion_to(double x, double y, double z) const
+{
+	static const double STEP = 0.5;
+	static const int32_t FULL_BLOCKS = 4;
+	ListenerState listener;
+	double dx;
+	double dy;
+	double dz;
+	double length;
+	int32_t steps;
+	int32_t solid = 0;
+	int32_t last_x = 0;
+	int32_t last_y = 0;
+	int32_t last_z = 0;
+	bool have_last = false;
+
+	if (_world == nullptr || _audio == nullptr)
+		return (0.0f);
+	listener = _audio->listener();
+	dx = x - listener.x;
+	dy = y - listener.y;
+	dz = z - listener.z;
+	length = std::sqrt(dx * dx + dy * dy + dz * dz);
+	if (length < 1.5)
+		return (0.0f);
+	steps = static_cast<int32_t>(length / STEP);
+	/* Leave the ends alone: the cell you stand in and the one the sound comes
+	 * from are not in the way. */
+	for (int32_t index = 1; index < steps; ++index)
+	{
+		const double along = static_cast<double>(index) * STEP / length;
+		const int32_t cell_x = static_cast<int32_t>(std::floor(listener.x
+			+ dx * along));
+		const int32_t cell_y = static_cast<int32_t>(std::floor(listener.y
+			+ dy * along));
+		const int32_t cell_z = static_cast<int32_t>(std::floor(listener.z
+			+ dz * along));
+
+		if (have_last && cell_x == last_x && cell_y == last_y && cell_z == last_z)
+			continue ;
+		have_last = true;
+		last_x = cell_x;
+		last_y = cell_y;
+		last_z = cell_z;
+		if (cell_y >= 0 && cell_y < GAME_VOXEL_CHUNK_HEIGHT
+			&& _world->solid_block_at(cell_x, cell_y, cell_z))
+			solid += 1;
+	}
+	return (std::min(1.0f, static_cast<float>(solid)
+		/ static_cast<float>(FULL_BLOCKS)));
+}
+
+void GameAudio::mob_ambient(uint32_t kind, double x, double y, double z)
+{
+	if (kind == static_cast<uint32_t>(EntityState::Kind::ZOMBIE))
+		play_at(SoundId::ZOMBIE_GROAN, x, y + 1.5, z, 0.7f, 0.1f);
+	else if (kind == static_cast<uint32_t>(EntityState::Kind::SPIDER))
+		play_at(SoundId::SPIDER_HISS, x, y + 0.5, z, 0.45f, 0.1f);
+}
+
+void GameAudio::creeper_fuse(double x, double y, double z)
+{
+	play_at(SoundId::CREEPER_FUSE, x, y + 1.0, z, 0.8f, 0.03f);
 }
 
 void GameAudio::reset()
@@ -55,7 +127,8 @@ void GameAudio::play_at(SoundId id, double x, double y, double z, float volume,
 	if (_audio == nullptr)
 		return ;
 	(void)_audio->play_at(SoundBank::get(id), x, y, z,
-		volume * (1.0f + jitter(0.1f)), 1.0f + jitter(pitch_spread));
+		volume * (1.0f + jitter(0.1f)), 1.0f + jitter(pitch_spread),
+		occlusion_to(x, y, z));
 }
 
 SoundId GameAudio::footstep_for_block(uint32_t block_id)
