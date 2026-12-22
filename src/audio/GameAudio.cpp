@@ -175,6 +175,17 @@ void GameAudio::player_hurt()
 	play_local(SoundId::PLAYER_HURT, 0.75f, 0.05f);
 }
 
+void GameAudio::villager_talk(double x, double y, double z)
+{
+	play_at(SoundId::VILLAGER_HMM, x, y, z, 0.6f, 0.12f);
+}
+
+void GameAudio::trade_result(bool accepted)
+{
+	play_local(accepted ? SoundId::VILLAGER_YES : SoundId::VILLAGER_NO, 0.6f,
+		0.04f);
+}
+
 void GameAudio::bow_draw()
 {
 	play_local(SoundId::BOW_DRAW, 0.45f, 0.04f);

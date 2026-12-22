@@ -14,6 +14,8 @@
 #include "../../src/transactions/WorldEquipmentLoadoutTransaction.hpp"
 #include "../../src/transactions/WorldProjectileLaunchTransaction.hpp"
 #include "../../src/entities/ProjectileClock.hpp"
+#include "../../src/inventory/VillagerTrades.hpp"
+#include "../../src/world/VillageGenerator.hpp"
 #include "../../src/transactions/RecipeDiscoveryTransaction.hpp"
 #include "../../src/world/WorldRevisionServer.hpp"
 #include "../../src/world/WorldRevisionChunkSet.hpp"
@@ -1842,6 +1844,8 @@ void GameSession::reset_session_state()
 	player_list_visible_ = false;
 	arm_.reset();
 	lava_burn_.reset();
+	trade_villager_id_ = 0U;
+	trade_open_ = false;
 	bow_draw_.reset();
 	bow_held_ = false;
 	projectile_accumulator_ = 0.0;
@@ -2582,6 +2586,9 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     }
     std::strncpy(seed_, seed.c_str(), sizeof(seed_) - 1);
     seed_[sizeof(seed_) - 1] = '\0';
+    villagers_.reset(VillageGenerator::seed_hash(seed_),
+        static_cast<uint64_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
     /* Only the minimum playable envelope is needed while loading. Streaming
      * the full configured distance here competes with the chunks that gate
      * startup and can make the loading screen appear hung. */
@@ -2592,6 +2599,8 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
     player_list_visible_ = false;
     arm_.reset();
     lava_burn_.reset();
+    trade_villager_id_ = 0U;
+    trade_open_ = false;
     bow_draw_.reset();
     bow_held_ = false;
     projectile_accumulator_ = 0.0;
@@ -9377,6 +9386,163 @@ int32_t GameSession::step_projectiles(double delta_seconds,
 	return (FT_ERR_SUCCESS);
 }
 
+int32_t GameSession::try_open_trade() noexcept
+{
+	static const double REACH = 3.5;
+	std::vector<WorldEntitySnapshot> nearby;
+	double direction_x = 0.0;
+	double direction_y = 0.0;
+	double direction_z = 0.0;
+	double nearest = REACH;
+	uint32_t target_id = 0U;
+	int32_t result = this->world_entities_.query_radius(this->camera_.x,
+		this->camera_.y, this->camera_.z, REACH + 1.5, 64U, nearby);
+
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	PlayerController::camera_forward(this->camera_, &direction_x,
+		&direction_y, &direction_z);
+	for (const WorldEntitySnapshot &candidate : nearby)
+	{
+		const double offset_x = candidate.state.position_x - this->camera_.x;
+		const double offset_y = candidate.state.position_y + 1.0
+			- this->camera_.y;
+		const double offset_z = candidate.state.position_z - this->camera_.z;
+		const double projection = offset_x * direction_x
+			+ offset_y * direction_y + offset_z * direction_z;
+		const double offset_squared = offset_x * offset_x + offset_y * offset_y
+			+ offset_z * offset_z;
+
+		if (!VillagerSimulation::is_villager(candidate.state.type)
+			|| candidate.state.health <= 0
+			|| !(projection > 0.0 && projection < nearest)
+			|| std::max(0.0, offset_squared - projection * projection) > 0.49)
+			continue ;
+		nearest = projection;
+		target_id = candidate.state.id;
+	}
+	if (target_id == 0U)
+		return (FT_ERR_NOT_FOUND);
+	if (nearest > 0.4)
+	{
+		int32_t block_x = 0;
+		int32_t block_y = 0;
+		int32_t block_z = 0;
+		const int32_t ray_result = this->world_.raycast_solid(this->camera_.x,
+			this->camera_.y, this->camera_.z, direction_x, direction_y,
+			direction_z, nearest - 0.4, &block_x, &block_y, &block_z);
+
+		if (ray_result == FT_ERR_SUCCESS)
+			return (FT_ERR_NOT_FOUND);
+	}
+	this->trade_villager_id_ = target_id;
+	return (FT_ERR_SUCCESS);
+}
+
+void GameSession::close_trade() noexcept
+{
+	this->trade_villager_id_ = 0U;
+	this->trade_open_ = false;
+}
+
+int32_t GameSession::build_trade_screen(TradeScreenModel &model_out) noexcept
+{
+	static const double TALK_DISTANCE = 6.0;
+	TradeScreenModel staged = {};
+	WorldEntitySnapshot villager = {};
+	std::vector<VillagerTrade> offers;
+	int32_t result;
+
+	if (!this->active_ || this->trade_villager_id_ == 0U)
+		return (FT_ERR_INVALID_OPERATION);
+	result = this->world_entities_.get(this->trade_villager_id_, &villager);
+	if (result != FT_ERR_SUCCESS || villager.state.health <= 0
+		|| !VillagerSimulation::is_villager(villager.state.type)
+		|| std::hypot(villager.state.position_x - this->camera_.x,
+			villager.state.position_z - this->camera_.z) > TALK_DISTANCE)
+		return (FT_ERR_NOT_FOUND);
+	std::lock_guard<std::recursive_mutex> item_transaction_lock(
+		this->item_instance_transaction_mutex_);
+	staged.villager_id = villager.state.id;
+	staged.trade = VillagerSimulation::trade_of(villager.state.id);
+	staged.emeralds = this->player_character_.get_inventory().count_item(
+		MinecraftItemCatalog::EMERALD_MATERIAL_ITEM_ID);
+	try
+	{
+		VillagerTrades::offers_for(staged.trade, &offers);
+		for (const VillagerTrade &offer : offers)
+		{
+			TradeScreenOffer row = {};
+
+			row.give_item = offer.give_item;
+			row.give_quantity = offer.give_quantity;
+			row.get_item = offer.get_item;
+			row.get_quantity = offer.get_quantity;
+			row.have = this->player_character_.get_inventory().count_item(
+				offer.give_item);
+			row.affordable = row.have >= offer.give_quantity;
+			staged.offers.push_back(row);
+		}
+	}
+	catch (const std::bad_alloc &)
+	{
+		return (FT_ERR_NO_MEMORY);
+	}
+	model_out = std::move(staged);
+	return (FT_ERR_SUCCESS);
+}
+
+int32_t GameSession::apply_trade_request(
+	const TradeScreenRequest &request) noexcept
+{
+	const GameSessionSnapshotWriter snapshot_writer = {
+		&GameSession::save_snapshot_callback, this};
+	TradeScreenModel model = {};
+	game_inventory_snapshot before = {};
+	int32_t result;
+
+	if (request.kind != TradeScreenRequest::BUY)
+		return (FT_ERR_SUCCESS);
+	result = this->build_trade_screen(model);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	if (request.offer_index < 0
+		|| static_cast<std::size_t>(request.offer_index) >= model.offers.size())
+		return (FT_ERR_INVALID_ARGUMENT);
+	const TradeScreenOffer &offer = model.offers[static_cast<std::size_t>(
+		request.offer_index)];
+	if (!offer.affordable)
+	{
+		this->game_audio_.trade_result(false);
+		return (FT_ERR_NOT_FOUND);
+	}
+	std::lock_guard<std::recursive_mutex> item_transaction_lock(
+		this->item_instance_transaction_mutex_);
+	game_inventory &inventory = this->player_character_.get_inventory();
+
+	result = inventory.get_snapshot(before);
+	this->trade_request_counter_ += 1U;
+	if (result == FT_ERR_SUCCESS)
+	{
+		const VillagerTrade deal = {offer.give_item, offer.give_quantity,
+			offer.get_item, offer.get_quantity};
+
+		result = VillagerTrades::execute(inventory, this->item_catalog_, deal,
+			this->trade_request_counter_);
+	}
+	if (result == FT_ERR_SUCCESS)
+		result = snapshot_writer.save();
+	if (result != FT_ERR_SUCCESS)
+	{
+		/* All or nothing: put the inventory back as it was. */
+		(void)inventory.restore_snapshot(before);
+		this->game_audio_.trade_result(false);
+		return (result);
+	}
+	this->game_audio_.trade_result(true);
+	return (FT_ERR_SUCCESS);
+}
+
 int32_t GameSession::try_launch_equipped_bow(double power) noexcept
 {
 	if (!this->bow_in_hand())
@@ -12229,6 +12395,20 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 				return (Action::FAILED);
 			}
 		}
+		{
+			std::vector<VillagerEvent> villager_events;
+			const int32_t villager_result = this->villagers_.update(world_,
+				world_entities_, camera_.x, camera_.y, camera_.z, delta_seconds,
+				&villager_events);
+
+			if (villager_result != FT_ERR_SUCCESS)
+			{
+				error_code_ = villager_result;
+				return (Action::FAILED);
+			}
+			for (const VillagerEvent &event : villager_events)
+				this->game_audio_.villager_talk(event.x, event.y, event.z);
+		}
 		if (!animal_production.empty()
 			&& this->process_animal_production(animal_production)
 				!= FT_ERR_SUCCESS)
@@ -12633,7 +12813,9 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	this->update_bow(delta_seconds);
 	if (secondary_pressed && !this->bow_held_)
 	{
-		int32_t interaction_error = this->try_place_selected_inventory_block();
+		int32_t interaction_error = this->try_open_trade();
+		if (interaction_error == FT_ERR_NOT_FOUND)
+			interaction_error = this->try_place_selected_inventory_block();
 		if (interaction_error != FT_ERR_SUCCESS)
 		{
 	#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
@@ -13084,6 +13266,11 @@ GameSession::Action GameSession::update(double delta_seconds,
 	if (world_result != Action::CONTINUE)
 		return (world_result);
 	tick_fps_counter(delta_seconds, strategy);
+	if (this->trade_villager_id_ != 0U && !this->trade_open_)
+	{
+		this->trade_open_ = true;
+		return (Action::OPEN_TRADE);
+	}
 	return (Action::CONTINUE);
 }
 

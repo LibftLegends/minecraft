@@ -12,6 +12,8 @@
 #include "../../src/player/LavaBurn.hpp"
 #include "../../src/player/BowDraw.hpp"
 #include "../../src/entities/WorldProjectileSimulation.hpp"
+#include "../../src/entities/VillagerSimulation.hpp"
+#include "../../src/inventory/TradeScreenModel.hpp"
 #include "../../src/entities/FirstPersonArm.hpp"
 #include "../../src/world/World.hpp"
 #include "../../src/world/WorldSaveCatalog.hpp"
@@ -220,6 +222,7 @@ class GameSession
 		CONTINUE,
 		OPEN_SETTINGS,
 		OPEN_INVENTORY,
+		OPEN_TRADE,
 		EXIT_TO_MENU,
 		FAILED
 	};
@@ -614,6 +617,13 @@ class GameSession
 	int32_t build_inventory_screen(InventoryScreenModel &model_out) noexcept;
 	int32_t apply_inventory_request(
 		const InventoryScreenRequest &request) noexcept;
+	/* Trading with the villager the player is looking at. build_ copies the
+	 * offers and what the player has toward each price; apply_ makes one
+	 * trade, all or nothing (the items are taken and given together, and the
+	 * game is saved afterwards); close_ ends the conversation. */
+	int32_t build_trade_screen(TradeScreenModel &model_out) noexcept;
+	int32_t apply_trade_request(const TradeScreenRequest &request) noexcept;
+	void close_trade() noexcept;
 	/* Returns the selected equipped physical item to inventory. */
 	int32_t unequip_equipment_item(uint64_t authenticated_actor_id,
 		uint64_t request_id,
@@ -841,6 +851,9 @@ class GameSession
 		MinecraftCombatActionResult *result_out) noexcept;
 	int32_t launch_arrow_internal(uint64_t actor_id, uint64_t request_id,
 		uint64_t expected_inventory_revision, double power = 1.0) noexcept;
+	/* Looks for a villager within reach in the line of sight and, if there is
+	 * one, makes it the one to trade with. */
+	int32_t try_open_trade() noexcept;
 	/* Shoots one arrow with the power of the pull (0 to 1). */
 	int32_t try_launch_equipped_bow(double power) noexcept;
 	/* True while a bow is in the main hand. */
@@ -987,6 +1000,10 @@ class GameSession
     FluidSimulation fluids_;
     PlantGrowth plants_;
     LavaBurn lava_burn_;
+    VillagerSimulation villagers_;
+    uint32_t trade_villager_id_ = 0U;
+    bool trade_open_ = false;
+    uint64_t trade_request_counter_ = 0U;
     BowDraw bow_draw_;
     bool bow_held_ = false;
     double projectile_accumulator_ = 0.0;

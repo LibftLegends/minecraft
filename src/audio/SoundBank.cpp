@@ -376,6 +376,43 @@ namespace
 				mix_into(samples, tick, 0, 0.6f);
 				break ;
 			}
+			case SoundId::VILLAGER_HMM:
+			{
+				double phase = 0.0;
+
+				/* A nasal "hmm": a wobbling hum through a narrow filter. */
+				samples.assign(frames_for(0.55), 0.0f);
+				for (std::size_t index = 0; index < samples.size(); ++index)
+				{
+					const double t = time_of(index);
+					const double frequency = 175.0 - 35.0 * t
+						+ 6.0 * std::sin(TWO_PI * 6.0 * t);
+					const double saw = 2.0 * (phase - std::floor(phase + 0.5));
+
+					phase += frequency / SoundBank::SAMPLE_RATE;
+					samples[index] = static_cast<float>(saw);
+				}
+				lowpass(samples, 900.0);
+				hann(samples);
+				break ;
+			}
+			case SoundId::VILLAGER_YES:
+				/* Two rising notes. */
+				samples.assign(frames_for(0.5), 0.0f);
+				add_tone(samples, 230.0, 260.0, 0.12, 0.8);
+				{
+					std::vector<float> second(frames_for(0.3), 0.0f);
+
+					add_tone(second, 330.0, 380.0, 0.14, 0.8);
+					mix_into(samples, second, frames_for(0.17), 1.0f);
+				}
+				break ;
+			case SoundId::VILLAGER_NO:
+				/* One low note that sags. */
+				samples.assign(frames_for(0.45), 0.0f);
+				add_tone(samples, 190.0, 120.0, 0.2, 0.85);
+				lowpass(samples, 700.0);
+				break ;
 			case SoundId::SPIDER_HISS:
 				samples = white(noise, 0.5);
 				highpass(samples, 2500.0);

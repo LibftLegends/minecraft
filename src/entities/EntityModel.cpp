@@ -164,6 +164,53 @@ namespace
 		return (part);
 	}
 
+	/* A villager: a long robe in the colour of the trade, a head with a long
+	 * nose, arms folded in front, and something that tells the trade apart. The
+	 * trade comes from the entity's id, so it never changes. */
+	static void build_villager(std::vector<EntityModelVertex> &out,
+		const Transform &transform, const EntityState &state,
+		double time_seconds)
+	{
+		static const Colour robes[4] = {{0.55f, 0.42f, 0.22f},
+			{0.92f, 0.92f, 0.95f}, {0.38f, 0.34f, 0.32f}, {0.60f, 0.58f, 0.55f}};
+		const uint32_t trade = state.id % 4U;
+		const Colour robe = robes[trade];
+		const Colour sleeve = {robe.r * 0.8f, robe.g * 0.8f, robe.b * 0.8f};
+		const Colour skin = {0.78f, 0.58f, 0.45f};
+		const Colour nose = {0.68f, 0.48f, 0.36f};
+		const Colour eye = {0.12f, 0.35f, 0.18f};
+		const bool walking = std::hypot(state.velocity_x, state.velocity_z) > 0.05;
+		/* A small sway while walking. */
+		const double bob = walking ? std::sin(time_seconds * 7.0
+			+ static_cast<double>(state.id)) * 0.02 : 0.0;
+
+		emit_box(out, transform, make_part(0.0, 0.675 + bob, 0.0, 0.27, 0.675, 0.18, robe));
+		emit_box(out, transform, make_part(0.0, 1.62 + bob, 0.0, 0.2, 0.2, 0.2, skin));
+		emit_box(out, transform, make_part(0.0, 1.55 + bob, 0.24, 0.05, 0.1, 0.06, nose));
+		emit_box(out, transform, make_part(-0.09, 1.66 + bob, 0.205, 0.04, 0.03, 0.01, eye));
+		emit_box(out, transform, make_part(0.09, 1.66 + bob, 0.205, 0.04, 0.03, 0.01, eye));
+		emit_box(out, transform, make_part(0.0, 1.0 + bob, 0.2, 0.3, 0.09, 0.09, sleeve));
+		if (trade == 0U)
+		{
+			const Colour straw = {0.88f, 0.76f, 0.35f};
+
+			emit_box(out, transform, make_part(0.0, 1.86 + bob, 0.0, 0.32, 0.025, 0.32, straw));
+			emit_box(out, transform, make_part(0.0, 1.93 + bob, 0.0, 0.19, 0.05, 0.19, straw));
+		}
+		else if (trade == 2U)
+		{
+			const Colour apron = {0.12f, 0.12f, 0.13f};
+
+			emit_box(out, transform, make_part(0.0, 0.8 + bob, 0.19, 0.2, 0.4, 0.012, apron));
+		}
+		else if (trade == 3U)
+		{
+			const Colour cap = {0.45f, 0.42f, 0.40f};
+
+			emit_box(out, transform, make_part(0.0, 1.86 + bob, 0.0, 0.22, 0.04, 0.22, cap));
+		}
+	}
+
 	/* An arrow in flight: a wooden shaft, a grey head and white feathers,
 	 * pitched along its flight; its yaw is applied with the rest of the model.
 	 * It is centred on the arrow's position and about 0.8 blocks long. */
@@ -362,7 +409,8 @@ bool EntityModel::is_modelled(uint32_t type) noexcept
 		|| type == static_cast<uint32_t>(EntityState::Kind::SKELETON)
 		|| type == static_cast<uint32_t>(EntityState::Kind::SPIDER)
 		|| type == static_cast<uint32_t>(EntityState::Kind::PLAYER)
-		|| type == static_cast<uint32_t>(EntityState::Kind::PROJECTILE));
+		|| type == static_cast<uint32_t>(EntityState::Kind::PROJECTILE)
+		|| type == static_cast<uint32_t>(EntityState::Kind::VILLAGER));
 }
 
 void EntityModel::build(std::vector<EntityModelVertex> &out,
@@ -417,6 +465,9 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 			break ;
 		case static_cast<uint32_t>(EntityState::Kind::PROJECTILE):
 			build_arrow(out, transform, state);
+			break ;
+		case static_cast<uint32_t>(EntityState::Kind::VILLAGER):
+			build_villager(out, transform, state, time_seconds);
 			break ;
 		default:
 			build_spider(out, transform, state, time_seconds);

@@ -72,7 +72,9 @@ namespace
 		{MINECRAFT_LOOT_SPIDER_NEST_CACHE,
 			MinecraftItemCatalog::STRING_ITEM_ID, 10000U, 2, 4},
 		{MINECRAFT_LOOT_SPIDER_NEST_CACHE,
-			MinecraftItemCatalog::SPIDER_EYE_ITEM_ID, 4000U, 1, 2}
+			MinecraftItemCatalog::SPIDER_EYE_ITEM_ID, 4000U, 1, 2},
+		{MINECRAFT_LOOT_VILLAGER,
+			MinecraftItemCatalog::EMERALD_MATERIAL_ITEM_ID, 2500U, 1, 1}
 	};
 
 	struct MinecraftLootRecipeDiscoveryDefinition
@@ -152,6 +154,9 @@ int32_t MinecraftLootCatalog::resolve_entity_loot_table(
 			break ;
 		case EntityState::Kind::SPIDER:
 			loot_table_id = MINECRAFT_LOOT_SPIDER;
+			break ;
+		case EntityState::Kind::VILLAGER:
+			loot_table_id = MINECRAFT_LOOT_VILLAGER;
 			break ;
 		default:
 			return (FT_ERR_NOT_FOUND);

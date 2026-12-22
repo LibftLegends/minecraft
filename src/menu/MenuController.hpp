@@ -12,6 +12,7 @@ class CreditsScene;
 class LoadingScene;
 class InGameSettingsScene;
 class InventoryScene;
+class TradeScene;
 
 class MenuController
 {
@@ -23,7 +24,8 @@ class MenuController
 		CREDITS,
 		LOADING,
 		IN_GAME_SETTINGS,
-		INVENTORY
+		INVENTORY,
+		TRADE
 	};
 
 	MenuController();
@@ -37,6 +39,7 @@ class MenuController
 	void show_loading();
 	void show_in_game_settings();
 	void show_inventory();
+	void show_trade();
 
 	void update(const MenuCanvas::MenuInput &in);
 	void render(GpuRenderer *gpu);
@@ -65,6 +68,7 @@ class MenuController
 
 	MenuCanvas &canvas();
 	InventoryScene &inventory_scene();
+	TradeScene &trade_scene();
 
   private:
 	MenuCanvas canvas_;
@@ -76,6 +80,7 @@ class MenuController
 	ft_uniqueptr<LoadingScene> loading_scene_;
 	ft_uniqueptr<InGameSettingsScene> in_game_scene_;
 	ft_uniqueptr<InventoryScene> inventory_scene_;
+	ft_uniqueptr<TradeScene> trade_scene_;
 
     bool wants_start_;
     bool wants_exit_;
@@ -96,6 +101,7 @@ class MenuController
 # include "../../src/menu/CreditsScene.hpp"
 # include "../../src/menu/InGameSettingsScene.hpp"
 # include "../../src/menu/InventoryScene.hpp"
+# include "../../src/menu/TradeScene.hpp"
 # include "../../src/menu/LoadingScene.hpp"
 # include "../../src/menu/MainMenuScene.hpp"
 # include "../../src/menu/SettingsScene.hpp"

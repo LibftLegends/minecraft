@@ -18,7 +18,8 @@ class ApplicationPhaseController
 		LOADING,
 		IN_GAME,
 		IN_GAME_SETTINGS,
-		INVENTORY
+		INVENTORY,
+		TRADE
 	};
 
 	ApplicationPhaseController();
@@ -44,6 +45,8 @@ class ApplicationPhaseController
 		MenuController &menu, GameSession &session);
 	static Phase tick_inventory(ApplicationWindow &window,
 		MenuController &menu, GameSession &session);
+	static Phase tick_trade(ApplicationWindow &window, MenuController &menu,
+		GameSession &session);
 	static const char *inventory_success_text(
 		const InventoryScreenRequest &request);
 	static void render_gpu_frame(Phase phase, ApplicationWindow &window,

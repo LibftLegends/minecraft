@@ -1,5 +1,6 @@
 #include "../../src/world/WorldChunkGenerationWorker.hpp"
 #include "../../src/world/WorldTerrainChunkStore.hpp"
+#include "../../src/world/VillageGenerator.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -2449,6 +2450,12 @@ int32_t WorldChunkGenerationWorker::initialize_chunk_for_generation(
 			error_code = voxel_generate_chunk_with_stage_mask(chunk.chunk,
 				chunk.world_x, chunk.world_z, request.seed.c_str(), *request.config,
 				request.stage_mask);
+		/* Villages go in once the terrain and its trees are there. */
+		if (error_code == FT_ERR_SUCCESS
+			&& (request.stage_mask & VOXEL_STAGE_DECORATION) != 0U)
+			error_code = VillageGenerator::apply(chunk.chunk,
+				VillageGenerator::seed_hash(request.seed.c_str()), chunk_x,
+				chunk_z);
 		if (stream_request_cancelled(request, stream_epoch))
 			error_code = FT_ERR_INVALID_STATE;
 		else if (error_code == FT_ERR_SUCCESS && !request.feature_plans.empty())

@@ -29,7 +29,8 @@ class EntityState
 		CHICKEN,
 		SHEEP,
 		SPIDER,
-		PROJECTILE
+		PROJECTILE,
+		VILLAGER
 	};
 
 	enum class ActionState

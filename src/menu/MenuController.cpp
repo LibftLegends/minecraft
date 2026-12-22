@@ -50,7 +50,7 @@ MenuController::MenuController()
     : canvas_(), phase_(Phase::MAIN_MENU), main_scene_(new MainMenuScene()),
       settings_scene_(new SettingsScene()), credits_scene_(new CreditsScene()),
       loading_scene_(new LoadingScene()), in_game_scene_(new InGameSettingsScene()),
-      inventory_scene_(new InventoryScene()),
+      inventory_scene_(new InventoryScene()), trade_scene_(new TradeScene()),
       wants_start_(false), wants_exit_(false), dismissed_in_game_(false), wants_main_menu_(false),
       canvas_dirty_(true), overlay_dirty_(true), has_last_input_(false), last_input_()
 {
@@ -60,7 +60,7 @@ MenuController::MenuController(const MenuController &other)
     : canvas_(), phase_(Phase::MAIN_MENU), main_scene_(new MainMenuScene()),
       settings_scene_(new SettingsScene()), credits_scene_(new CreditsScene()),
       loading_scene_(new LoadingScene()), in_game_scene_(new InGameSettingsScene()),
-      inventory_scene_(new InventoryScene()),
+      inventory_scene_(new InventoryScene()), trade_scene_(new TradeScene()),
       wants_start_(false), wants_exit_(false), dismissed_in_game_(false), wants_main_menu_(false),
       canvas_dirty_(true), overlay_dirty_(true), has_last_input_(false), last_input_()
 {
@@ -91,6 +91,8 @@ MenuScene *MenuController::current_scene()
 		return (in_game_scene_.get());
 	case Phase::INVENTORY:
 		return (inventory_scene_.get());
+	case Phase::TRADE:
+		return (trade_scene_.get());
 	default:
 		return (main_scene_.get());
 	}
@@ -145,6 +147,15 @@ void MenuController::show_inventory()
 {
     phase_ = Phase::INVENTORY;
     inventory_scene_->on_enter();
+    canvas_dirty_ = true;
+    overlay_dirty_ = true;
+    clear_flags();
+}
+
+void MenuController::show_trade()
+{
+    phase_ = Phase::TRADE;
+    trade_scene_->on_enter();
     canvas_dirty_ = true;
     overlay_dirty_ = true;
     clear_flags();
@@ -300,4 +311,8 @@ MenuCanvas &MenuController::canvas()
 InventoryScene &MenuController::inventory_scene()
 {
 	return (*inventory_scene_.get());
+}
+TradeScene &MenuController::trade_scene()
+{
+	return (*trade_scene_.get());
 }

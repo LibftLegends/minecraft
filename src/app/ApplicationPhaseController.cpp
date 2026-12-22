@@ -114,6 +114,20 @@ ApplicationPhaseController::Phase ApplicationPhaseController::tick_in_game(Appli
 		}
 		return (Phase::IN_GAME);
 	}
+	if (action == GameSession::Action::OPEN_TRADE)
+	{
+		TradeScreenModel model = {};
+
+		if (session.build_trade_screen(model) == FT_ERR_SUCCESS)
+		{
+			menu.show_trade();
+			menu.trade_scene().set_model(model);
+			window.set_cursor_visible(true);
+			return (Phase::TRADE);
+		}
+		session.close_trade();
+		return (Phase::IN_GAME);
+	}
 	if (action == GameSession::Action::EXIT_TO_MENU
 		|| action == GameSession::Action::FAILED)
 	{
@@ -209,6 +223,47 @@ ApplicationPhaseController::Phase ApplicationPhaseController::tick_inventory(
 	return (Phase::INVENTORY);
 }
 
+ApplicationPhaseController::Phase ApplicationPhaseController::tick_trade(
+	ApplicationWindow &window, MenuController &menu, GameSession &session)
+{
+	MenuCanvas::MenuInput in = collect_menu_input(window);
+	TradeScreenRequest request = {};
+	TradeScreenModel model = {};
+
+	menu.update(in);
+	if (menu.trade_scene().take_request(request))
+	{
+		const int32_t result = session.apply_trade_request(request);
+
+		if (result == FT_ERR_SUCCESS)
+			menu.trade_scene().set_message("Done.");
+		else if (result == FT_ERR_NOT_FOUND)
+			menu.trade_scene().set_message("Not now.");
+		else
+		{
+			char text[64];
+
+			std::snprintf(text, sizeof(text),
+				"That did not work (error %d).", result);
+			menu.trade_scene().set_message(text);
+		}
+		menu.request_redraw();
+	}
+	/* The villager walked off or was hurt: the conversation is over. */
+	if (session.build_trade_screen(model) != FT_ERR_SUCCESS)
+		menu.trade_scene().request_close();
+	else
+		menu.trade_scene().set_model(model);
+	if (menu.trade_scene().wants_close())
+	{
+		menu.trade_scene().clear_close();
+		session.close_trade();
+		window.set_cursor_visible(false);
+		return (Phase::IN_GAME);
+	}
+	return (Phase::TRADE);
+}
+
 const char *ApplicationPhaseController::inventory_success_text(
 	const InventoryScreenRequest &request)
 {
@@ -235,6 +290,8 @@ ApplicationPhaseController::Phase ApplicationPhaseController::tick_phase(Phase p
 		return (tick_in_game(window, menu, session, renderer, dt, strategy));
 	if (phase == Phase::INVENTORY)
 		return (tick_inventory(window, menu, session));
+	if (phase == Phase::TRADE)
+		return (tick_trade(window, menu, session));
 	return (tick_in_game_settings(window, menu, session));
 }
 
@@ -255,7 +312,8 @@ void ApplicationPhaseController::render_gpu_frame(Phase phase,
 		menu.render(gpu);
 	else if (phase == Phase::IN_GAME)
 		session.render(window, renderer, true);
-	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY)
+	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY
+		|| phase == Phase::TRADE)
 	{
 		session.render(window, renderer, false);
 		menu.render_overlay(gpu);
@@ -270,7 +328,8 @@ void ApplicationPhaseController::render_cpu_frame(Phase phase,
 		menu.render(window.framebuffer());
 	else if (phase == Phase::IN_GAME)
 		session.render(window, renderer, true);
-	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY)
+	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY
+		|| phase == Phase::TRADE)
 	{
 		session.render(window, renderer, false);
 		menu.render_overlay(window.framebuffer());

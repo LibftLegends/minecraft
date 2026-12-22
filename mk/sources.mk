@@ -53,6 +53,7 @@ SRC = \
     src/cards/RegenerationWorldRules.cpp \
     src/inventory/ItemNames.cpp \
     src/inventory/InventoryScreenModel.cpp \
+    src/inventory/VillagerTrades.cpp \
     src/inventory/MinecraftItemCatalog.cpp \
     src/inventory/MinecraftLootCatalog.cpp \
     src/crafting/MinecraftRecipeCatalog.cpp \
@@ -77,6 +78,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/VillageValidator.cpp \
     src/validators/BowValidator.cpp \
     src/validators/CraftingValidator.cpp \
     src/validators/PlantValidator.cpp \
@@ -124,6 +126,7 @@ SRC = \
     src/meshes/TriangleRasterizer.cpp \
     src/meshes/PerspectiveTriangleRasterizer.cpp \
     src/meshes/ChunkMeshRenderer.cpp \
+    src/world/VillageGenerator.cpp \
     src/world/World.cpp \
     src/world/FluidSimulation.cpp \
     src/world/PlantGrowth.cpp \
@@ -172,6 +175,7 @@ SRC = \
 	src/entities/EntityModel.cpp \
 	src/entities/FirstPersonArm.cpp \
 	src/entities/ProjectileClock.cpp \
+	src/entities/VillagerSimulation.cpp \
 	src/entities/WorldProjectileSimulation.cpp \
 	src/entities/WorldSpawnerStore.cpp \
     src/entities/WorldItemStore.cpp \
@@ -243,6 +247,7 @@ SRC = \
     src/menu/LoadingScene.cpp \
     src/menu/InGameSettingsScene.cpp \
     src/menu/InventoryScene.cpp \
+    src/menu/TradeScene.cpp \
 
 MM_SRC =
 

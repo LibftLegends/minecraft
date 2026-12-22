@@ -40,6 +40,9 @@ class GameAudio
 	void arrow_hit_mob(double x, double y, double z, bool lethal);
 	void arrow_hit_block(double x, double y, double z);
 	void arrow_hit_player();
+	/* Villagers: a mutter from where one stands, and the answer to a trade. */
+	void villager_talk(double x, double y, double z);
+	void trade_result(bool accepted);
 
 	/* The footstep sound for the block a player stands on. */
 	static SoundId footstep_for_block(uint32_t block_id);
