@@ -198,6 +198,14 @@ submodule_init:
 submodule_update:
 	@$(SUBMODULE_UPDATE_CMD)
 
+# Checks the tools and libraries this machine needs, and the game's own sources
+# for code that only works on one platform.
+doctor:
+	@sh scripts/doctor.sh
+
+check-portability:
+	@sh scripts/check_portability.sh
+
 debug:
 	@DEBUG=1 sh Libft/mk/run_build_with_progress.sh "$(MAKE)" internal-debug
 
@@ -325,6 +333,7 @@ ci:
 
 .PHONY: all normal analytics plan internal-all dirs clean fclean re debug internal-debug both re_both tests internal-tests test lint coverage \
 	ci-build ci-test ci-lint ci-coverage ci submodule_init submodule_update \
+	doctor check-portability \
 	validate-worldgen-probe validate-worldgen-probe-analytics \
 	validate-lighting-harness validate-lighting-stress \
 	validate-lighting-scheduled-stress \

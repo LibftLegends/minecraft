@@ -1,0 +1,8 @@
+.git
+build
+build_logs
+saves
+ft_vox
+ft_vox_analytics
+*.o
+*.a

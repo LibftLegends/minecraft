@@ -102,4 +102,54 @@ Clean build files:
 make fclean
 ```
 
+## Platforms
+
+The game builds with GNU Make and a C++17 compiler on macOS, Linux and
+Windows. `make doctor` checks that this machine has what it needs and prints
+the install command for what is missing; `make check-portability` checks that
+the game's own sources hold no platform-specific code (all of that belongs in
+Libft's `Compatebility` module).
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Compiler | Xcode command line tools (`xcode-select --install`) | `g++` (`build-essential`) | MSYS2 MinGW 64-bit `g++` |
+| Libraries | `brew install pkg-config freetype` | `libx11-dev libxext-dev libxi-dev libgl1-mesa-dev libasound2-dev zlib1g-dev libfreetype-dev pkg-config` | `pacman -S make mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf mingw-w64-x86_64-freetype mingw-w64-x86_64-zlib`, plus Git for Windows (the Makefile uses its bash) |
+| Window and input | Cocoa | X11 | Win32 |
+| Sound | AudioToolbox | ALSA | waveOut |
+
+FreeType is optional (without it the interface uses a built-in bitmap font;
+`scripts/install_freetype.sh` builds a local copy). A missing ALSA only leaves
+the Linux build without sound output.
+
+Verified: macOS (Apple silicon), build, `make tests` and the validators.
+**Not verified yet**: the Linux and Windows builds. `.github/workflows/build.yml`
+builds and tests on all three (Windows is allowed to fail while it is
+unproven), and `Dockerfile.linux` does the same in a container:
+
+```sh
+docker build -f Dockerfile.linux -t ft_minecraft .
+docker run --rm ft_minecraft
+```
+
+`scripts/run_validators.sh` runs every headless validator one at a time from a
+scratch directory with its own empty `saves/`; `scripts/validate_clean.sh`
+does the same for a single flag or `--validate-all`.
+
+## Controls
+
+| Key | Does |
+|---|---|
+| `W` `A` `S` `D` (`Z` `Q` `S` `D` on AZERTY) or arrows | walk; double-tap forward to sprint |
+| Mouse | look |
+| `Space` | jump, swim up |
+| `B` | toggle flying |
+| Left button | mine, hit |
+| Right button | place the chosen block, open a villager's trade screen; with a bow in hand, hold to draw and let go to shoot |
+| Middle button | choose the block you are looking at |
+| `E` | inventory and crafting screen (wear or hold items, craft by hand or at a workbench) |
+| `M` | statistics overlay |
+| `Tab` | list of players |
+| `Enter` | settings |
+| `Esc` | back to the main menu |
+
 For the active `ft_minecraft` plan and milestones, see [MILESTONES.md](MILESTONES.md).

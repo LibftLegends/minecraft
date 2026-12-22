@@ -1,0 +1,64 @@
+# Builds the game and runs the headless validators on Linux, macOS and Windows.
+# Nothing here opens a window. Windows runs inside MSYS2's MinGW shell and the
+# Makefile uses Git for Windows' bash, which the runners already have.
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install libraries
+        run: >
+          sudo apt-get update && sudo apt-get install -y build-essential
+          pkg-config libx11-dev libxext-dev libxi-dev libgl1-mesa-dev
+          libasound2-dev zlib1g-dev libfreetype-dev libssl-dev libsqlite3-dev
+      - run: make doctor
+      - run: make check-portability
+      - run: make -j"$(nproc)" all
+      - run: make -j"$(nproc)" tests
+      - run: scripts/run_validators.sh
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: brew install pkg-config freetype
+      - run: make doctor
+      - run: make check-portability
+      - run: make -j"$(sysctl -n hw.ncpu)" all
+      - run: make -j"$(sysctl -n hw.ncpu)" tests
+      - run: scripts/run_validators.sh
+
+  windows:
+    runs-on: windows-latest
+    # Not verified on a real Windows machine yet: do not block merges on it.
+    continue-on-error: true
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make git
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-freetype mingw-w64-x86_64-zlib
+      - run: make doctor
+      - run: make check-portability
+      - run: make -j"$(nproc)" all
+      - run: make -j"$(nproc)" tests
+      - run: scripts/run_validators.sh

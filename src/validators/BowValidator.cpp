@@ -20,6 +20,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <string>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -45,7 +47,15 @@ BowValidator &BowValidator::operator=(const BowValidator &other)
 
 namespace
 {
-	static const char *SNAPSHOT_PATH = "/tmp/ft_vox_bow_validator.snapshot";
+	/* The snapshot goes in the system's temporary directory, whatever the
+	 * platform calls it. */
+	static const char *snapshot_path()
+	{
+		static const std::string path = (std::filesystem::temp_directory_path()
+			/ "ft_vox_bow_validator.snapshot").string();
+
+		return (path.c_str());
+	}
 
 	static int fail(const char *message)
 	{
@@ -131,7 +141,7 @@ namespace
 	{
 		Fixture *fixture = static_cast<Fixture *>(context);
 
-		return (GameSessionPersistence::save_file(SNAPSHOT_PATH,
+		return (GameSessionPersistence::save_file(snapshot_path(),
 			fixture->character, fixture->world_items, fixture->recipes,
 			fixture->journal));
 	}
@@ -188,7 +198,7 @@ namespace
 			result = fixture.character.get_inventory().get_revision(&revision);
 		if (result != FT_ERR_SUCCESS)
 			return (result);
-		return (WorldProjectileLaunchTransaction::launch(SNAPSHOT_PATH,
+		return (WorldProjectileLaunchTransaction::launch(snapshot_path(),
 			fixture.character, fixture.entities, fixture.items,
 			fixture.journal, 0U, request_id, revision, tick, 0.0, 100.0, 0.0,
 			dx, dy, dz, &writer));
@@ -235,7 +245,7 @@ namespace
 				MinecraftItemCatalog::ARROW_ITEM_ID) != 13)
 			return (fail("a limp or overpowered pull is refused without "
 					"costing an arrow"));
-		std::remove(SNAPSHOT_PATH);
+		std::remove(snapshot_path());
 		return (0);
 	}
 

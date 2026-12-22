@@ -103,7 +103,8 @@ endif
 export COMPILE_FLAGS
 
 ifeq ($(OS),Windows_NT)
-    LDFLAGS = -lopengl32 -lgdi32 -lws2_32 -ldbghelp -lz
+    # winmm: Libft's waveOut sound device.
+    LDFLAGS = -lopengl32 -lgdi32 -lwinmm -lws2_32 -ldbghelp -lz
     ifneq ($(OPT_LEVEL),0)
         LDFLAGS += -s -Wl,--gc-sections
     endif
@@ -116,7 +117,15 @@ else ifeq ($(UNAME_S),Darwin)
         LDFLAGS += -flto -Wl,-dead_strip
     endif
 else
-    LDFLAGS = -lX11 -lXext -lXi -lGL -lz
+    # -lasound: Libft's ALSA sound device (the game streams its mixer to it);
+    # -ldl and -pthread: Libft's threading and dynamic loading.
+    LDFLAGS = -lX11 -lXext -lXi -lGL -lz -ldl -pthread
+    HAVE_ALSA := $(shell printf 'int main(void){return 0;}\n' | $(CC) -x c++ - -lasound -o /dev/null >/dev/null 2>&1 && echo 1 || echo 0)
+    ifeq ($(HAVE_ALSA),1)
+        LDFLAGS += -lasound
+    else
+        $(warning ALSA not found (install libasound2-dev or alsa-lib-devel): the game will link without sound output)
+    endif
     ifneq ($(OPT_LEVEL),0)
         LDFLAGS += -flto -s -Wl,--gc-sections
     endif

@@ -12,6 +12,8 @@
 #include "../../src/transactions/WorldEquipmentLoadoutTransaction.hpp"
 #include "../../src/transactions/WorldItemCraftTransaction.hpp"
 #include <cstdio>
+#include <filesystem>
+#include <string>
 #include <memory>
 #include <string>
 
@@ -37,7 +39,15 @@ CraftingValidator &CraftingValidator::operator=(const CraftingValidator &other)
 
 namespace
 {
-	static const char *SNAPSHOT_PATH = "/tmp/ft_vox_crafting_validator.snapshot";
+	/* The snapshot goes in the system's temporary directory, whatever the
+	 * platform calls it. */
+	static const char *snapshot_path()
+	{
+		static const std::string path = (std::filesystem::temp_directory_path()
+			/ "ft_vox_crafting_validator.snapshot").string();
+
+		return (path.c_str());
+	}
 
 	static int fail(const char *message)
 	{
@@ -68,7 +78,7 @@ namespace
 	{
 		Writer *writer = static_cast<Writer *>(context);
 
-		return (GameSessionPersistence::save_file(SNAPSHOT_PATH,
+		return (GameSessionPersistence::save_file(snapshot_path(),
 			writer->fixture->character, writer->fixture->world_items,
 			writer->fixture->recipes, writer->fixture->journal));
 	}
@@ -234,7 +244,7 @@ namespace
 				!= FT_ERR_SUCCESS)
 			return (fail("craft revisions"));
 		planks = nullptr;
-		if (WorldItemCraftTransaction::execute(SNAPSHOT_PATH,
+		if (WorldItemCraftTransaction::execute(snapshot_path(),
 				fixture.character, fixture.world_items, fixture.recipes,
 				fixture.journal, request_id, 1001U, 1, inventory_revision,
 				catalog_revision, book_revision,
@@ -337,7 +347,7 @@ namespace
 				&request_id) != FT_ERR_SUCCESS
 			|| fixture.character.get_inventory().get_revision(
 				&inventory_revision) != FT_ERR_SUCCESS
-			|| WorldEquipmentLoadoutTransaction::equip(SNAPSHOT_PATH,
+			|| WorldEquipmentLoadoutTransaction::equip(snapshot_path(),
 				fixture.character, fixture.items, fixture.journal, request_id,
 				bow_slot, inventory_revision, MINECRAFT_EQUIPMENT_MAIN_HAND,
 				&snapshot_writer) != FT_ERR_SUCCESS)
@@ -357,7 +367,7 @@ namespace
 				&request_id) != FT_ERR_SUCCESS
 			|| fixture.character.get_inventory().get_revision(
 				&inventory_revision) != FT_ERR_SUCCESS
-			|| WorldEquipmentLoadoutTransaction::unequip(SNAPSHOT_PATH,
+			|| WorldEquipmentLoadoutTransaction::unequip(snapshot_path(),
 				fixture.character, fixture.items, fixture.journal, request_id,
 				inventory_revision, MINECRAFT_EQUIPMENT_MAIN_HAND,
 				&snapshot_writer) != FT_ERR_SUCCESS)
@@ -533,7 +543,7 @@ int CraftingValidator::validate() const
 		status = check_equipment(*fixture);
 	if (status == 0)
 		status = check_scene();
-	std::remove(SNAPSHOT_PATH);
+	std::remove(snapshot_path());
 	if (status == 0)
 		std::printf("crafting: names, recipes, craft, equip and screen ok\n");
 	return (status);

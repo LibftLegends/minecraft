@@ -1,0 +1,21 @@
+# Builds and tests ft_minecraft on Linux without touching the host:
+#
+#   docker build -f Dockerfile.linux -t ft_minecraft .
+#   docker run --rm ft_minecraft            # runs the headless validators
+#
+# The image only holds the build; nothing opens a window.
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential git pkg-config ca-certificates \
+        libx11-dev libxext-dev libxi-dev libgl1-mesa-dev libasound2-dev \
+        zlib1g-dev libfreetype-dev libssl-dev libsqlite3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+RUN make doctor && make check-portability \
+    && make -j"$(nproc)" all && make -j"$(nproc)" tests
+
+CMD ["scripts/run_validators.sh"]
