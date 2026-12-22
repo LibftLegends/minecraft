@@ -856,7 +856,28 @@ void GpuGeometryBatch::flush_solid(GLuint, GLint u_mvp, GLint u_chunk_offset,
 		return ;
 	glUniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
 	atlas.bind(0);
-	for (int32_t slot : _visible_chunk_slots)
+	/* Nearest chunks first: what they cover is then never shaded behind them
+	 * (the early depth test throws those pixels away). */
+	_draw_order = _visible_chunk_slots;
+	{
+		const double eye_x = camera.x;
+		const double eye_z = camera.z;
+		const int32_t *world_x = _chunk_world_x;
+		const int32_t *world_z = _chunk_world_z;
+
+		std::sort(_draw_order.begin(), _draw_order.end(),
+			[eye_x, eye_z, world_x, world_z](int32_t left, int32_t right)
+			{
+				const double left_x = static_cast<double>(world_x[left]) + 8.0 - eye_x;
+				const double left_z = static_cast<double>(world_z[left]) + 8.0 - eye_z;
+				const double right_x = static_cast<double>(world_x[right]) + 8.0 - eye_x;
+				const double right_z = static_cast<double>(world_z[right]) + 8.0 - eye_z;
+
+				return (left_x * left_x + left_z * left_z
+					< right_x * right_x + right_z * right_z);
+			});
+	}
+	for (int32_t slot : _draw_order)
 	{
 		if (_chunk_meshes[slot].has_uploaded_geometry())
 		{
@@ -952,6 +973,36 @@ void GpuGeometryBatch::flush_shadow_casters(GLint u_mvp, GLint u_chunk_offset,
 			continue ;
 		if (delta_x * delta_x + delta_z * delta_z > max_distance * max_distance)
 			continue ;
+		/* Skip chunks that fall wholly outside the square the shadow map
+		 * covers: test the eight corners of the chunk's box in light space. */
+		{
+			const double low_x = world_x - camera.x;
+			const double low_z = world_z - camera.z;
+			const double low_y = -camera.y;
+			bool outside_left = true;
+			bool outside_right = true;
+			bool outside_down = true;
+			bool outside_up = true;
+
+			for (int corner = 0; corner < 8; ++corner)
+			{
+				const double x = low_x + ((corner & 1) != 0 ? 16.0 : 0.0);
+				const double y = low_y + ((corner & 2) != 0
+					? static_cast<double>(GAME_VOXEL_CHUNK_HEIGHT) : 0.0);
+				const double z = low_z + ((corner & 4) != 0 ? 16.0 : 0.0);
+				const double clip_x = matrix[0] * x + matrix[4] * y
+					+ matrix[8] * z + matrix[12];
+				const double clip_y = matrix[1] * x + matrix[5] * y
+					+ matrix[9] * z + matrix[13];
+
+				outside_left = outside_left && clip_x < -1.0;
+				outside_right = outside_right && clip_x > 1.0;
+				outside_down = outside_down && clip_y < -1.0;
+				outside_up = outside_up && clip_y > 1.0;
+			}
+			if (outside_left || outside_right || outside_down || outside_up)
+				continue ;
+		}
 		GpuMvpBuilder::relative_offset(chunk_offset, world_x, 0.0, world_z,
 			camera);
 		glUniform3fv(u_chunk_offset, 1, chunk_offset);

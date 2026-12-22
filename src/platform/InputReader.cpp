@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "../../src/platform/InputReader.hpp"
 
 InputReader::InputReader()
@@ -40,6 +41,18 @@ CameraInput InputReader::read_camera_input(bool boost_enabled)
 	mouse_delta = ft_dumb_controls_mouse_delta();
 	input.mouse_delta_x = static_cast<double>(mouse_delta.x);
 	input.mouse_delta_y = static_cast<double>(mouse_delta.y);
+	/* For measuring: FT_VOX_AUTOWALK=1 walks forward, 2 sprints, 3 also
+	 * boosts; the world streams in as it would for a player on the move. */
+	{
+		const char *autowalk = std::getenv("FT_VOX_AUTOWALK");
+
+		if (autowalk != nullptr && autowalk[0] >= '1' && autowalk[0] <= '3')
+		{
+			input.move_forward = true;
+			input.sprint = autowalk[0] >= '2';
+			input.speed_boost = input.speed_boost || autowalk[0] == '3';
+		}
+	}
 	return (input);
 }
 

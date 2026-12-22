@@ -14,6 +14,7 @@
 # include "../../src/gpur/GpuGeometryBatch.hpp"
 # include "../../src/gpur/GpuMvpBuilder.hpp"
 # include "../../src/gpur/GpuSceneDepth.hpp"
+# include "../../src/gpur/GpuAmbientOcclusion.hpp"
 # include "../../src/gpur/GpuShadowMap.hpp"
 # include "../../src/gpur/GpuTextureAtlas.hpp"
 # include "../../src/world/World.hpp"
@@ -56,8 +57,20 @@ class GpuWorldRenderer
 	GpuCloudRenderer _clouds;
 	GpuSceneDepth _scene_depth;
 	GpuShadowMap _shadow_map;
+	/* The shadow map is only redrawn when it has to be: the camera left the
+	 * middle of the area it covers, the sun moved, or the world changed. */
+	bool _shadow_valid = false;
+	double _shadow_centre[2] = {0.0, 0.0};
+	float _shadow_sun[3] = {0.0f, 1.0f, 0.0f};
+	double _shadow_time = 0.0;
+	uint64_t _shadow_generation = 0U;
 	ft_gpu_shader _shadow_map_shader;
 	ft_gpu_shader _ssao_shader;
+	ft_gpu_shader _ssao_apply_shader;
+	GpuAmbientOcclusion _ambient_occlusion;
+	GLint _u_ssao_apply_ao = -1;
+	GLint _u_ssao_apply_depth = -1;
+	GLint _u_ssao_apply_near_far = -1;
 	GLint _u_ssao_depth = -1;
 	GLint _u_ssao_viewport = -1;
 	GLint _u_ssao_near_far = -1;

@@ -29,6 +29,7 @@ SRC = \
     src/platform/ApplicationWindow.cpp \
     src/platform/InputReader.cpp \
     src/platform/PlatformLaunchSupport.cpp \
+    src/diagnostics/FrameProfiler.cpp \
     src/diagnostics/ApplicationError.cpp \
     src/diagnostics/DebugCrashHandler.cpp \
     src/diagnostics/FramebufferHasher.cpp \
@@ -228,6 +229,7 @@ SRC = \
     src/gpur/GpuSkyRenderer.cpp \
     src/gpur/GpuHudRenderer.cpp \
     src/gpur/CloudField.cpp \
+    src/gpur/GpuAmbientOcclusion.cpp \
     src/gpur/GpuAtmosphere.cpp \
     src/gpur/GpuCloudRenderer.cpp \
     src/gpur/GpuEntityRenderer.cpp \

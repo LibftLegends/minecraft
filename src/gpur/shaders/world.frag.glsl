@@ -74,12 +74,15 @@ float shadow_visibility()
     vec3 clip = (u_shadow_matrix * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
     if (clip.x < 0.0 || clip.x > 1.0 || clip.y < 0.0 || clip.y > 1.0 || clip.z > 1.0)
         return 1.0;
+    // Four taps half a texel off the point: each is already a bilinear
+    // comparison of four texels, so together they filter a 3x3 area.
     float lit = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            lit += texture(u_shadow_map, vec3(clip.xy + vec2(x, y) * u_shadow_params.w,
+    float half_texel = u_shadow_params.w * 0.5;
+    for (int y = -1; y <= 1; y += 2)
+        for (int x = -1; x <= 1; x += 2)
+            lit += texture(u_shadow_map, vec3(clip.xy + vec2(x, y) * half_texel * 1.5,
                 clip.z - 0.0004));
-    lit /= 9.0;
+    lit *= 0.25;
     float fade = 1.0 - smoothstep(u_shadow_params.z * 0.7, u_shadow_params.z,
         length(v_relative_position.xz));
     return mix(1.0, lit, fade);

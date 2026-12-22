@@ -71,6 +71,7 @@ class GpuGeometryBatch
 	bool			_visibility_chunk_index_valid;
 	GpuChunkMesh	_chunk_meshes[WorldCoordinates::CHUNK_COUNT];
 	std::vector<int32_t> _visible_chunk_slots;
+	std::vector<int32_t> _draw_order;
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	uint64_t		_analytics_collect_frame;
 	bool			_analytics_collect_diagnostics;

@@ -26,22 +26,16 @@ double GpuShadowMap::texel_size()
 	return (2.0 * EXTENT / static_cast<double>(RESOLUTION));
 }
 
-void GpuShadowMap::build_matrix(float out[16], double camera_x, double camera_y,
-	double camera_z, const float sun_direction[3])
+/* The sun's right, up and forward axes (the light looks along -sun). */
+static void light_axes(const float sun_direction[3], double right[3],
+	double up[3], double forward[3])
 {
-	/* The light looks along -sun. */
-	double forward[3] = {-static_cast<double>(sun_direction[0]),
-		-static_cast<double>(sun_direction[1]),
-		-static_cast<double>(sun_direction[2])};
-	double right[3];
-	double up[3];
 	double reference[3] = {0.0, 1.0, 0.0};
 	double length;
-	double centre[3];
-	double snapped_x;
-	double snapped_y;
-	const double texel = texel_size();
 
+	forward[0] = -static_cast<double>(sun_direction[0]);
+	forward[1] = -static_cast<double>(sun_direction[1]);
+	forward[2] = -static_cast<double>(sun_direction[2]);
 	length = std::sqrt(forward[0] * forward[0] + forward[1] * forward[1]
 			+ forward[2] * forward[2]);
 	for (int axis = 0; axis < 3; ++axis)
@@ -61,12 +55,32 @@ void GpuShadowMap::build_matrix(float out[16], double camera_x, double camera_y,
 	up[0] = forward[1] * right[2] - forward[2] * right[1];
 	up[1] = forward[2] * right[0] - forward[0] * right[2];
 	up[2] = forward[0] * right[1] - forward[1] * right[0];
-	/* The camera in light space, and where it sits once snapped to a texel. */
-	centre[0] = right[0] * camera_x + right[1] * camera_y + right[2] * camera_z;
-	centre[1] = up[0] * camera_x + up[1] * camera_y + up[2] * camera_z;
-	centre[2] = forward[0] * camera_x + forward[1] * camera_y + forward[2] * camera_z;
-	snapped_x = std::floor(centre[0] / texel + 0.5) * texel;
-	snapped_y = std::floor(centre[1] / texel + 0.5) * texel;
+}
+
+void GpuShadowMap::snapped_centre(double out[2], double camera_x,
+	double camera_y, double camera_z, const float sun_direction[3])
+{
+	double right[3];
+	double up[3];
+	double forward[3];
+	const double texel = texel_size();
+
+	light_axes(sun_direction, right, up, forward);
+	out[0] = std::floor((right[0] * camera_x + right[1] * camera_y
+			+ right[2] * camera_z) / texel + 0.5) * texel;
+	out[1] = std::floor((up[0] * camera_x + up[1] * camera_y
+			+ up[2] * camera_z) / texel + 0.5) * texel;
+}
+
+void GpuShadowMap::build_matrix_for_centre(float out[16], double camera_x,
+	double camera_y, double camera_z, const float sun_direction[3],
+	const double centre[2])
+{
+	double right[3];
+	double up[3];
+	double forward[3];
+
+	light_axes(sun_direction, right, up, forward);
 	for (int index = 0; index < 16; ++index)
 		out[index] = 0.0f;
 	for (int axis = 0; axis < 3; ++axis)
@@ -75,10 +89,24 @@ void GpuShadowMap::build_matrix(float out[16], double camera_x, double camera_y,
 		out[axis * 4 + 1] = static_cast<float>(up[axis] / EXTENT);
 		out[axis * 4 + 2] = static_cast<float>(forward[axis] / DEPTH_RANGE);
 	}
-	out[12] = static_cast<float>((centre[0] - snapped_x) / EXTENT);
-	out[13] = static_cast<float>((centre[1] - snapped_y) / EXTENT);
+	/* Positions are camera relative: the camera's light-space position minus
+	 * the map's centre is where the map's origin sits. */
+	out[12] = static_cast<float>((right[0] * camera_x + right[1] * camera_y
+			+ right[2] * camera_z - centre[0]) / EXTENT);
+	out[13] = static_cast<float>((up[0] * camera_x + up[1] * camera_y
+			+ up[2] * camera_z - centre[1]) / EXTENT);
 	out[14] = 0.0f;
 	out[15] = 1.0f;
+}
+
+void GpuShadowMap::build_matrix(float out[16], double camera_x, double camera_y,
+	double camera_z, const float sun_direction[3])
+{
+	double centre[2];
+
+	snapped_centre(centre, camera_x, camera_y, camera_z, sun_direction);
+	build_matrix_for_centre(out, camera_x, camera_y, camera_z, sun_direction,
+		centre);
 }
 
 bool GpuShadowMap::initialize()

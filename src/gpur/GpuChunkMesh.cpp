@@ -102,6 +102,13 @@ void GpuChunkMesh::setup_attributes()
 	glEnableVertexAttribArray(4);
 }
 
+static uint64_t g_mesh_generation = 0U;
+
+uint64_t GpuChunkMesh::generation()
+{
+	return (g_mesh_generation);
+}
+
 void GpuChunkMesh::sync(const chunk_mesh &mesh, uint64_t revision,
 	int32_t chunk_x, int32_t chunk_z, uint64_t voxel_revision)
 {
@@ -109,6 +116,7 @@ void GpuChunkMesh::sync(const chunk_mesh &mesh, uint64_t revision,
 		&& chunk_x == _uploaded_chunk_x && chunk_z == _uploaded_chunk_z
 		&& voxel_revision == _uploaded_voxel_revision)
 		return ;
+	++g_mesh_generation;
 	if (_solid_vao == 0)
 		alloc_buffers();
 	upload_geometry(mesh, mesh.solid_indices, mesh.water_indices);
@@ -189,6 +197,8 @@ void GpuChunkMesh::destroy()
 
 void GpuChunkMesh::invalidate()
 {
+	if (_has_uploaded_geometry)
+		++g_mesh_generation;
 	_uploaded_chunk_x = 0;
 	_uploaded_chunk_z = 0;
 	_uploaded_voxel_revision = 0U;

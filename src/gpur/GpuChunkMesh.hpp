@@ -27,6 +27,9 @@ class GpuChunkMesh
 	uint32_t _cube_count = 0U;
 
   public:
+	/* Counts every upload and invalidation of any chunk mesh, so a cache of
+	 * what the meshes look like (the shadow map) knows when to refresh. */
+	static uint64_t generation();
 	GpuChunkMesh();
 	GpuChunkMesh(const GpuChunkMesh &other);
 	~GpuChunkMesh();

@@ -1,4 +1,5 @@
 #include "../../src/app/Application.hpp"
+#include "../../src/diagnostics/FrameProfiler.hpp"
 #include <cstdio>
 #include <memory>
 #include <new>
@@ -166,6 +167,7 @@ void Application::run_single_frame(ApplicationWindow &window,
 	static uint64_t diagnostic_frame_number = 0U;
 	#endif
 	frame_start = std::chrono::steady_clock::now();
+	FrameProfiler::begin_frame();
 	#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
 	frame_number = ++diagnostic_frame_number;
 	#endif
@@ -173,6 +175,7 @@ void Application::run_single_frame(ApplicationWindow &window,
 	dt = std::min(std::chrono::duration<double>(now - prev_time).count(), 0.1);
 	prev_time = now;
 	window.poll_events();
+	FrameProfiler::mark("poll");
 	#if defined(LIBFT_ENABLE_ANALYTICS)
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)
@@ -219,6 +222,7 @@ void Application::run_single_frame(ApplicationWindow &window,
 				static_cast<unsigned long long>(phase_us));
 	}
 	#endif
+	FrameProfiler::mark("update");
 	#if defined(LIBFT_ENABLE_ANALYTICS)
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)
@@ -230,6 +234,7 @@ void Application::run_single_frame(ApplicationWindow &window,
 	#endif
 	ApplicationPhaseController::render_frame(phase, window, menu, session,
 		renderer);
+	FrameProfiler::mark("render");
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	const int32_t present_scope_error = RuntimeAnalytics::begin_scope(
 		RuntimeAnalyticsScope::FRAME_PRESENT_PHASE);
@@ -238,6 +243,7 @@ void Application::run_single_frame(ApplicationWindow &window,
 			present_scope_error);
 #endif
 	window.present();
+	FrameProfiler::mark("present");
 #if defined(LIBFT_ENABLE_ANALYTICS)
 	if (present_scope_error == FT_ERR_SUCCESS)
 	{
@@ -269,6 +275,8 @@ void Application::run_single_frame(ApplicationWindow &window,
 	frame_deadline = frame_start
 		+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(target_frame_time);
 	std::this_thread::sleep_until(frame_deadline);
+	FrameProfiler::mark("sleep");
+	FrameProfiler::end_frame();
 }
 
 void Application::run_game_loop(ApplicationWindow &window, MenuController &menu,

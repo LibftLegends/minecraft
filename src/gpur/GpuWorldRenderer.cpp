@@ -1,4 +1,5 @@
 #include "../../src/gpur/GpuWorldRenderer.hpp"
+#include "../../src/diagnostics/FrameProfiler.hpp"
 #include "../../src/diagnostics/RuntimeAnalytics.hpp"
 #include <chrono>
 #include <cmath>
@@ -67,6 +68,7 @@ bool GpuWorldRenderer::compile_shaders(const std::string &d)
 	const std::string shadow_map_frag = d + "shadowmap.frag.glsl";
 	const std::string ssao_vert = d + "sky.vert.glsl";
 	const std::string ssao_frag = d + "ssao.frag.glsl";
+	const std::string ssao_apply_frag = d + "ssao_apply.frag.glsl";
 	const std::string barrier_vert = d + "barrier.vert.glsl";
 	const std::string barrier_frag = d + "barrier.frag.glsl";
 	if (!compile_shader_from_file(_world_shader, world_vert.c_str(),
@@ -86,6 +88,9 @@ bool GpuWorldRenderer::compile_shaders(const std::string &d)
 		return (false);
 	if (!compile_shader_from_file(_ssao_shader, ssao_vert.c_str(),
 			ssao_frag.c_str()))
+		return (false);
+	if (!compile_shader_from_file(_ssao_apply_shader, ssao_vert.c_str(),
+			ssao_apply_frag.c_str()))
 		return (false);
 	if (!compile_shader_from_file(_barrier_shader, barrier_vert.c_str(),
 			barrier_frag.c_str()))
@@ -115,6 +120,9 @@ void GpuWorldRenderer::cache_uniforms()
 	_u_ssao_strength = _ssao_shader.uniform("u_strength");
 	_u_ssao_fade = _ssao_shader.uniform("u_fade_range");
 	_u_sm_offset = _shadow_map_shader.uniform("u_chunk_offset");
+	_u_ssao_apply_ao = _ssao_apply_shader.uniform("u_ao");
+	_u_ssao_apply_depth = _ssao_apply_shader.uniform("u_scene_depth");
+	_u_ssao_apply_near_far = _ssao_apply_shader.uniform("u_near_far");
 	_water_uniforms.scene_depth = _world_shader.uniform("u_scene_depth");
 	_water_uniforms.viewport = _world_shader.uniform("u_viewport");
 	_water_uniforms.near_far = _world_shader.uniform("u_near_far");
@@ -205,6 +213,8 @@ bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
 	_height = height;
 	if (!_scene_depth.initialize(width, height))
 		return (false);
+	if (!_ambient_occlusion.initialize(width, height))
+		return (false);
 	if (!_shadow_map.initialize())
 		return (false);
 	_shadow_map.bind_texture(2);
@@ -222,9 +232,11 @@ void GpuWorldRenderer::destroy()
 	_batch.destroy();
 	_entities.destroy();
 	_scene_depth.destroy();
+	_ambient_occlusion.destroy();
 	_shadow_map.destroy();
 	(void)_shadow_map_shader.destroy();
 	(void)_ssao_shader.destroy();
+	(void)_ssao_apply_shader.destroy();
 	_clouds.destroy();
 	(void)_world_shader.destroy();
 	(void)_sky_shader.destroy();
@@ -262,6 +274,7 @@ void GpuWorldRenderer::resize(int width, int height)
 	_width = width;
 	_height = height;
 	_scene_depth.resize(width, height);
+	_ambient_occlusion.resize(width, height);
 	update_crosshair_geometry();
 }
 
@@ -288,13 +301,13 @@ void GpuWorldRenderer::update_crosshair_geometry()
  * GL output can be inspected without a screenshot tool. */
 void GpuWorldRenderer::capture_debug_frame()
 {
-	const char *path = std::getenv("FT_VOX_CAPTURE_PATH");
-	const char *delay = std::getenv("FT_VOX_CAPTURE_SECONDS");
-	const double seconds = std::chrono::duration<double>(
-		std::chrono::steady_clock::now() - _clock_start).count();
+	static const char *path = std::getenv("FT_VOX_CAPTURE_PATH");
+	static const char *delay = std::getenv("FT_VOX_CAPTURE_SECONDS");
 
 	if (_debug_capture_done || path == nullptr || path[0] == '\0')
 		return ;
+	const double seconds = std::chrono::duration<double>(
+		std::chrono::steady_clock::now() - _clock_start).count();
 	if (seconds < (delay != nullptr ? std::atof(delay) : 10.0))
 		return ;
 	_debug_capture_done = true;
@@ -321,29 +334,77 @@ void GpuWorldRenderer::capture_debug_frame()
  * the sun is low or down, or the camera is under water. */
 void GpuWorldRenderer::render_shadow_map(const Camera &camera)
 {
+	/* How far the camera may drift from the centre of the covered square
+	 * before the map is drawn again, in blocks. The shadows fade out a little
+	 * sooner to make up for the margin. */
+	static const double DRIFT = 10.0;
+	/* A changed world or a moved sun only redraw the map this often. */
+	static const double REFRESH_SECONDS = 0.25;
 	const bool enabled = _shadow_map.ready() && !_underwater
 		&& _atmosphere.daylight > 0.1f && _atmosphere.sun_direction[1] > 0.12f;
 	float matrix[16];
 
 	if (enabled)
 	{
-		GpuShadowMap::build_matrix(matrix, camera.x, camera.y, camera.z,
-			_atmosphere.sun_direction);
-		_shadow_map_shader.use();
-		glEnable(GL_POLYGON_OFFSET_FILL);
-		glPolygonOffset(2.0f, 4.0f);
-		_shadow_map.begin();
-		_batch.flush_shadow_casters(_u_sm_mvp, _u_sm_offset, matrix, camera,
-			GpuShadowMap::EXTENT * 2.6);
-		_shadow_map.end(_width, _height);
-		glDisable(GL_POLYGON_OFFSET_FILL);
+		const double now = std::chrono::duration<double>(
+			std::chrono::steady_clock::now() - _clock_start).count();
+		double wanted[2];
+		double offset_x;
+		double offset_y;
+		const float *sun = _atmosphere.sun_direction;
+		const double sun_alignment = static_cast<double>(sun[0] * _shadow_sun[0]
+			+ sun[1] * _shadow_sun[1] + sun[2] * _shadow_sun[2]);
+		bool redraw = !_shadow_valid;
+
+		GpuShadowMap::snapped_centre(wanted, camera.x, camera.y, camera.z, sun);
+		/* The camera in the map's light space, against the map's centre. */
+		{
+			float probe[16];
+
+			GpuShadowMap::build_matrix_for_centre(probe, camera.x, camera.y,
+				camera.z, sun, _shadow_centre);
+			offset_x = static_cast<double>(probe[12]) * GpuShadowMap::EXTENT;
+			offset_y = static_cast<double>(probe[13]) * GpuShadowMap::EXTENT;
+		}
+		if (std::fabs(offset_x) > DRIFT || std::fabs(offset_y) > DRIFT
+			|| sun_alignment < 0.9)
+			redraw = true;
+		if (!redraw && (sun_alignment < 0.99999
+				|| _shadow_generation != GpuChunkMesh::generation())
+			&& now - _shadow_time >= REFRESH_SECONDS)
+			redraw = true;
+		if (redraw)
+		{
+			_shadow_centre[0] = wanted[0];
+			_shadow_centre[1] = wanted[1];
+			_shadow_sun[0] = sun[0];
+			_shadow_sun[1] = sun[1];
+			_shadow_sun[2] = sun[2];
+			_shadow_time = now;
+			_shadow_generation = GpuChunkMesh::generation();
+			_shadow_valid = true;
+			GpuShadowMap::build_matrix_for_centre(matrix, camera.x, camera.y,
+				camera.z, sun, _shadow_centre);
+			_shadow_map_shader.use();
+			glEnable(GL_POLYGON_OFFSET_FILL);
+			glPolygonOffset(2.0f, 4.0f);
+			_shadow_map.begin();
+			_batch.flush_shadow_casters(_u_sm_mvp, _u_sm_offset, matrix, camera,
+				GpuShadowMap::EXTENT * 2.6);
+			_shadow_map.end(_width, _height);
+			glDisable(GL_POLYGON_OFFSET_FILL);
+		}
+		/* The map as drawn (the sun and the rest may have moved a little
+		 * since), seen from where the camera is now. */
+		GpuShadowMap::build_matrix_for_centre(matrix, camera.x, camera.y,
+			camera.z, _shadow_sun, _shadow_centre);
 	}
 	_world_shader.use();
 	if (enabled)
 		glUniformMatrix4fv(_u_shadow_matrix, 1, GL_FALSE, matrix);
 	glUniform4f(_u_shadow_params, enabled ? 1.0f : 0.0f,
 		static_cast<float>(GpuShadowMap::texel_size()),
-		static_cast<float>(GpuShadowMap::EXTENT * 0.9),
+		static_cast<float>((GpuShadowMap::EXTENT - 10.0) * 0.9),
 		1.0f / static_cast<float>(GpuShadowMap::RESOLUTION));
 	_shadow_map.bind_texture(2);
 }
@@ -358,25 +419,36 @@ void GpuWorldRenderer::draw_ssao(const Camera &camera, float far_z)
 	float forward[3];
 	float tan_extent[2];
 
-	if (!_ssao_enabled)
+	if (!_ssao_enabled || !_ambient_occlusion.ready())
 		return ;
 	GpuMvpBuilder::view_basis(right, up, forward, tan_extent, camera, _width,
 		_height);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glBindVertexArray(_sky_vao);
+	/* First the occlusion itself, at half the size... */
+	_ambient_occlusion.begin();
 	_ssao_shader.use();
 	glUniform1i(_u_ssao_depth, 1);
-	glUniform2f(_u_ssao_viewport, static_cast<float>(_width),
-		static_cast<float>(_height));
+	glUniform2f(_u_ssao_viewport, static_cast<float>(_ambient_occlusion.width()),
+		static_cast<float>(_ambient_occlusion.height()));
 	glUniform2f(_u_ssao_near_far, 0.08f, far_z);
 	glUniform2fv(_u_ssao_tan_extent, 1, tan_extent);
 	glUniform1f(_u_ssao_radius, 0.9f);
 	glUniform1f(_u_ssao_strength, 0.85f);
 	glUniform2f(_u_ssao_fade, 28.0f, 70.0f);
-	glDisable(GL_DEPTH_TEST);
-	glDisable(GL_CULL_FACE);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	_ambient_occlusion.end(_width, _height);
+	/* ...then spread over the picture: destination = destination * occlusion. */
+	_ambient_occlusion.bind_texture(4);
+	_scene_depth.bind(1);
+	_ssao_apply_shader.use();
+	glUniform1i(_u_ssao_apply_ao, 4);
+	glUniform1i(_u_ssao_apply_depth, 1);
+	glUniform2f(_u_ssao_apply_near_far, 0.08f, far_z);
 	glEnable(GL_BLEND);
-	/* destination = destination * occlusion */
 	glBlendFunc(GL_ZERO, GL_SRC_COLOR);
-	glBindVertexArray(_sky_vao);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glBindVertexArray(0);
 	glDisable(GL_BLEND);
@@ -620,7 +692,7 @@ void GpuWorldRenderer::draw_revision_barriers(const Camera &camera,
  * from the real camera and looking in the given direction. */
 static Camera gpu_debug_view(const Camera &camera)
 {
-	const char *spec = std::getenv("FT_VOX_VIEW");
+	static const char *spec = std::getenv("FT_VOX_VIEW");
 	Camera view = camera;
 	double values[5];
 
@@ -647,6 +719,18 @@ bool GpuWorldRenderer::is_underwater(const Camera &camera, const World &world)
 		&& voxel_block_is_water_fluid(eye_block) == FT_TRUE);
 }
 
+/* Charges the time since the last mark to a section of the frame; with
+ * FT_VOX_PROFILE=2 it first waits for the GPU so GPU work lands in its own
+ * section. */
+static void profile_mark(const char *name)
+{
+	if (!FrameProfiler::enabled())
+		return ;
+	if (FrameProfiler::wait_for_gpu())
+		glFinish();
+	FrameProfiler::mark(name);
+}
+
 void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 {
 	const Camera camera = gpu_debug_view(input_camera);
@@ -663,14 +747,20 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 		std::fprintf(stderr, "Analytics: GPU clear scope start failed (%d)\n",
 			analytics_error);
 	glViewport(0, 0, _width, _height);
-	glClear(GL_DEPTH_BUFFER_BIT);
+	glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 	_atmosphere = GpuAtmosphere::state_at(GpuAtmosphere::day_fraction_at(
 				std::chrono::duration<double>(std::chrono::steady_clock::now()
 					- _clock_start).count()));
 	{
-		const char *ssao_setting = std::getenv("FT_VOX_SSAO");
+		/* The environment cannot change under a running game: ask once. */
+		static const bool ssao_on = []()
+		{
+			const char *ssao_setting = std::getenv("FT_VOX_SSAO");
 
-		_ssao_enabled = !(ssao_setting != nullptr && ssao_setting[0] == '0');
+			return (!(ssao_setting != nullptr && ssao_setting[0] == '0'));
+		}();
+
+		_ssao_enabled = ssao_on;
 	}
 	_world_shader.use();
 	glUniform1i(_u_sky_darkening, _atmosphere.sky_darkening);
@@ -692,7 +782,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	glUniform3fv(_u_sun_dir, 1, _atmosphere.sun_direction);
 	glUniform1f(_u_daylight, _atmosphere.daylight);
 	glUniform2f(_u_fog_range, _fog.start, _fog.end);
-	draw_sky(camera);
+	profile_mark("gpu prep");
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU clear scope end failed (%d)\n",
@@ -709,6 +799,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 		std::fprintf(stderr, "[Startup] GPU world: before batch collect\n");
 #endif
 	_batch.collect(camera, world, _width, _height);
+	profile_mark("gpu collect");
 #if defined(DEBUG)
 	if (!startup_render_reported)
 		std::fprintf(stderr, "[Startup] GPU world: after batch collect\n");
@@ -723,6 +814,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 		std::fprintf(stderr, "Analytics: GPU solid scope start failed (%d)\n",
 			analytics_error);
 	render_shadow_map(camera);
+	profile_mark("gpu shadow");
 	_atlas.bind_block_table(3);
 	_world_shader.use();
 #if defined(DEBUG)
@@ -738,8 +830,15 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU solid scope end failed (%d)\n",
 			analytics_error);
+	profile_mark("gpu solid");
 	draw_player_shadow(camera, world, mvp);
 	_entities.render(camera, world, mvp, _fog);
+	profile_mark("gpu entities");
+	/* The sky goes in last, only where nothing was drawn: it is the most
+	 * expensive full-screen shader and most of the screen is usually covered
+	 * by the world. It still writes its depth, as it always did. */
+	draw_sky(camera);
+	profile_mark("gpu sky");
 	analytics_error = RuntimeAnalytics::begin_scope(
 		RuntimeAnalyticsScope::GPU_WATER_FLUSH);
 	if (analytics_error != FT_ERR_SUCCESS)
@@ -747,7 +846,9 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 			analytics_error);
 	_scene_depth.capture();
 	_scene_depth.bind(1);
+	profile_mark("gpu depth copy");
 	draw_ssao(camera, far_z);
+	profile_mark("gpu ssao");
 	prepare_water_pass(camera, far_z);
 	/* The surface must also be visible from below. */
 	if (_underwater)
@@ -755,6 +856,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	_batch.flush_water(0, _u_mvp, _u_chunk_offset, mvp, camera, _atlas);
 	if (_underwater)
 		glEnable(GL_CULL_FACE);
+	profile_mark("gpu water");
 #if defined(DEBUG)
 	if (!startup_render_reported)
 		std::fprintf(stderr, "[Startup] GPU world: after water flush\n");
@@ -768,6 +870,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 
 	GpuAtmosphere::cloud_tint(cloud_tint, _atmosphere);
 	_clouds.render(camera, mvp, cloud_tint);
+	profile_mark("gpu clouds");
 	draw_revision_barriers(camera, world, mvp);
 	if (_arm_pose.visible)
 	{
@@ -790,6 +893,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 	}
 	draw_crosshair();
 	capture_debug_frame();
+	profile_mark("gpu arm hud");
 }
 
 size_t GpuWorldRenderer::gpu_bytes() const
