@@ -17,7 +17,8 @@ class ApplicationPhaseController
 		MAIN_MENU,
 		LOADING,
 		IN_GAME,
-		IN_GAME_SETTINGS
+		IN_GAME_SETTINGS,
+		INVENTORY
 	};
 
 	ApplicationPhaseController();
@@ -41,6 +42,10 @@ class ApplicationPhaseController
 		const RenderDistanceStrategy &strategy);
 	static Phase tick_in_game_settings(ApplicationWindow &window,
 		MenuController &menu, GameSession &session);
+	static Phase tick_inventory(ApplicationWindow &window,
+		MenuController &menu, GameSession &session);
+	static const char *inventory_success_text(
+		const InventoryScreenRequest &request);
 	static void render_gpu_frame(Phase phase, ApplicationWindow &window,
 		MenuController &menu, GameSession &session, VoxelRenderer &renderer);
 	static void render_cpu_frame(Phase phase, ApplicationWindow &window,

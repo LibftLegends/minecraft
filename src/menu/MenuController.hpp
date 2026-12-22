@@ -11,6 +11,7 @@ class SettingsScene;
 class CreditsScene;
 class LoadingScene;
 class InGameSettingsScene;
+class InventoryScene;
 
 class MenuController
 {
@@ -21,7 +22,8 @@ class MenuController
 		SETTINGS,
 		CREDITS,
 		LOADING,
-		IN_GAME_SETTINGS
+		IN_GAME_SETTINGS,
+		INVENTORY
 	};
 
 	MenuController();
@@ -34,6 +36,7 @@ class MenuController
 	void show_credits();
 	void show_loading();
 	void show_in_game_settings();
+	void show_inventory();
 
 	void update(const MenuCanvas::MenuInput &in);
 	void render(GpuRenderer *gpu);
@@ -48,6 +51,9 @@ class MenuController
 
 	const std::string &start_seed() const;
 	void clear_flags();
+	/* Redraws the current scene on the next frame, e.g. after a scene
+	 * changed what it shows without any input. */
+	void request_redraw();
 
 	void request_start(const std::string &seed);
 	void request_exit();
@@ -58,6 +64,7 @@ class MenuController
 	void request_main_menu_from_game();
 
 	MenuCanvas &canvas();
+	InventoryScene &inventory_scene();
 
   private:
 	MenuCanvas canvas_;
@@ -68,6 +75,7 @@ class MenuController
 	ft_uniqueptr<CreditsScene> credits_scene_;
 	ft_uniqueptr<LoadingScene> loading_scene_;
 	ft_uniqueptr<InGameSettingsScene> in_game_scene_;
+	ft_uniqueptr<InventoryScene> inventory_scene_;
 
     bool wants_start_;
     bool wants_exit_;
@@ -87,6 +95,7 @@ class MenuController
 
 # include "../../src/menu/CreditsScene.hpp"
 # include "../../src/menu/InGameSettingsScene.hpp"
+# include "../../src/menu/InventoryScene.hpp"
 # include "../../src/menu/LoadingScene.hpp"
 # include "../../src/menu/MainMenuScene.hpp"
 # include "../../src/menu/SettingsScene.hpp"

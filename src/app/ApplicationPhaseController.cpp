@@ -38,6 +38,8 @@ MenuCanvas::MenuInput ApplicationPhaseController::collect_menu_input(Application
 	in.key_down = ft_dumb_control_was_pressed(FT_DUMB_CONTROL_DOWN) == FT_TRUE;
 	in.key_enter = ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE;
 	in.key_escape = ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BACK) == FT_TRUE;
+	in.key_inventory = ft_dumb_control_was_pressed(FT_DUMB_CONTROL_INVENTORY)
+		== FT_TRUE;
 	return (in);
 }
 
@@ -99,6 +101,19 @@ ApplicationPhaseController::Phase ApplicationPhaseController::tick_in_game(Appli
 		window.set_cursor_visible(true);
 		return (Phase::IN_GAME_SETTINGS);
 	}
+	if (action == GameSession::Action::OPEN_INVENTORY)
+	{
+		InventoryScreenModel model = {};
+
+		if (session.build_inventory_screen(model) == FT_ERR_SUCCESS)
+		{
+			menu.show_inventory();
+			menu.inventory_scene().set_model(model);
+			window.set_cursor_visible(true);
+			return (Phase::INVENTORY);
+		}
+		return (Phase::IN_GAME);
+	}
 	if (action == GameSession::Action::EXIT_TO_MENU
 		|| action == GameSession::Action::FAILED)
 	{
@@ -159,6 +174,55 @@ ApplicationPhaseController::Phase ApplicationPhaseController::tick_in_game_setti
 	return (Phase::IN_GAME_SETTINGS);
 }
 
+ApplicationPhaseController::Phase ApplicationPhaseController::tick_inventory(
+	ApplicationWindow &window, MenuController &menu, GameSession &session)
+{
+	MenuCanvas::MenuInput in = collect_menu_input(window);
+	InventoryScreenRequest request = {};
+	InventoryScreenModel model = {};
+
+	menu.update(in);
+	if (menu.inventory_scene().take_request(request))
+	{
+		const int32_t result = session.apply_inventory_request(request);
+
+		if (result == FT_ERR_SUCCESS)
+			menu.inventory_scene().set_message(inventory_success_text(request));
+		else
+		{
+			char text[64];
+
+			std::snprintf(text, sizeof(text),
+				"That did not work (error %d).", result);
+			menu.inventory_scene().set_message(text);
+		}
+		if (session.build_inventory_screen(model) == FT_ERR_SUCCESS)
+			menu.inventory_scene().set_model(model);
+		menu.request_redraw();
+	}
+	if (menu.inventory_scene().wants_close())
+	{
+		menu.inventory_scene().clear_close();
+		window.set_cursor_visible(false);
+		return (Phase::IN_GAME);
+	}
+	return (Phase::INVENTORY);
+}
+
+const char *ApplicationPhaseController::inventory_success_text(
+	const InventoryScreenRequest &request)
+{
+	if (request.kind == InventoryScreenRequest::CRAFT)
+		return ("Crafted.");
+	if (request.kind == InventoryScreenRequest::EQUIP)
+		return ("Equipped.");
+	if (request.kind == InventoryScreenRequest::UNEQUIP)
+		return ("Taken off.");
+	if (request.kind == InventoryScreenRequest::SELECT_BLOCK)
+		return ("Ready to place.");
+	return ("");
+}
+
 ApplicationPhaseController::Phase ApplicationPhaseController::tick_phase(Phase phase,
 	ApplicationWindow &window, MenuController &menu, GameSession &session,
 	VoxelRenderer &renderer, double dt, int &loading_frames,
@@ -169,6 +233,8 @@ ApplicationPhaseController::Phase ApplicationPhaseController::tick_phase(Phase p
 				loading_frames, strategy));
 	if (phase == Phase::IN_GAME)
 		return (tick_in_game(window, menu, session, renderer, dt, strategy));
+	if (phase == Phase::INVENTORY)
+		return (tick_inventory(window, menu, session));
 	return (tick_in_game_settings(window, menu, session));
 }
 
@@ -189,7 +255,7 @@ void ApplicationPhaseController::render_gpu_frame(Phase phase,
 		menu.render(gpu);
 	else if (phase == Phase::IN_GAME)
 		session.render(window, renderer, true);
-	else if (phase == Phase::IN_GAME_SETTINGS)
+	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY)
 	{
 		session.render(window, renderer, false);
 		menu.render_overlay(gpu);
@@ -204,7 +270,7 @@ void ApplicationPhaseController::render_cpu_frame(Phase phase,
 		menu.render(window.framebuffer());
 	else if (phase == Phase::IN_GAME)
 		session.render(window, renderer, true);
-	else if (phase == Phase::IN_GAME_SETTINGS)
+	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY)
 	{
 		session.render(window, renderer, false);
 		menu.render_overlay(window.framebuffer());

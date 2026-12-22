@@ -23,6 +23,7 @@
 #include "../../src/physics/PlayerCollision.hpp"
 #include "../../src/interaction/BlockInteractor.hpp"
 #include "../../src/inventory/MinecraftItemCatalog.hpp"
+#include "../../src/inventory/InventoryScreenModel.hpp"
 #include "../../src/crafting/MinecraftRecipeCatalog.hpp"
 #include "../../src/entities/WorldItemStore.hpp"
 #include "../../src/entities/WorldEntityStore.hpp"
@@ -216,6 +217,7 @@ class GameSession
 	{
 		CONTINUE,
 		OPEN_SETTINGS,
+		OPEN_INVENTORY,
 		EXIT_TO_MENU,
 		FAILED
 	};
@@ -603,6 +605,13 @@ class GameSession
 		uint64_t request_id, int32_t inventory_slot,
 		uint64_t expected_inventory_revision,
 		uint32_t equipment_slot) noexcept;
+	/* The local player's inventory and crafting screen. build_ copies what
+	 * the screen shows (the hand recipes, plus the workbench recipes while a
+	 * workbench is within reach); apply_ carries out one thing the player chose
+	 * on it through the same journalled transactions as every other action. */
+	int32_t build_inventory_screen(InventoryScreenModel &model_out) noexcept;
+	int32_t apply_inventory_request(
+		const InventoryScreenRequest &request) noexcept;
 	/* Returns the selected equipped physical item to inventory. */
 	int32_t unequip_equipment_item(uint64_t authenticated_actor_id,
 		uint64_t request_id,
@@ -679,6 +688,10 @@ class GameSession
 		double yaw, uint64_t *new_entity_revision_out) noexcept;
 
   private:
+	/* The nearest block of the given station type that the local player can
+	 * use, with the revision the craft transaction must be given. */
+	bool find_nearby_station(uint32_t station_id, int32_t *x_out,
+		int32_t *y_out, int32_t *z_out, uint64_t *revision_out) const noexcept;
 	int start_with_world_id_internal(const std::string &seed,
 		const uint8_t world_id[32], ApplicationWindow &window,
 		VoxelRenderer &renderer);

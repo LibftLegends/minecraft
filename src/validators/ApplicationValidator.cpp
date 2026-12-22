@@ -106,6 +106,11 @@ int ApplicationValidator::validate_animation()
 	return (AnimationValidator().validate());
 }
 
+int ApplicationValidator::validate_crafting()
+{
+	return (CraftingValidator().validate());
+}
+
 int ApplicationValidator::validate_plants()
 {
 	return (PlantValidator().validate());
@@ -313,6 +318,13 @@ int ApplicationValidator::validate_all()
 	if (error_code != 0)
 	{
 		std::fprintf(stderr, "[Validator] animation failed: %d\n", error_code);
+		failure_count += 1;
+	}
+	std::fprintf(stderr, "[Validator] crafting: begin\n");
+	error_code = ApplicationValidator::validate_crafting();
+	if (error_code != 0)
+	{
+		std::fprintf(stderr, "[Validator] crafting failed: %d\n", error_code);
 		failure_count += 1;
 	}
 	std::fprintf(stderr, "[Validator] plants: begin\n");

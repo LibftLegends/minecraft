@@ -8821,6 +8821,169 @@ int32_t GameSession::equip_inventory_item(uint64_t authenticated_actor_id,
 		this));
 }
 
+bool GameSession::find_nearby_station(uint32_t station_id, int32_t *x_out,
+	int32_t *y_out, int32_t *z_out, uint64_t *revision_out) const noexcept
+{
+	static const int32_t REACH = 6;
+	uint32_t wanted_block = GAME_VOXEL_AIR_BLOCK;
+	const int32_t center_x = static_cast<int32_t>(std::floor(this->camera_.x));
+	const int32_t center_y = static_cast<int32_t>(std::floor(this->camera_.y));
+	const int32_t center_z = static_cast<int32_t>(std::floor(this->camera_.z));
+	double best_distance = 1.0e30;
+	bool found = false;
+
+	if (!this->active_ || x_out == nullptr || y_out == nullptr
+		|| z_out == nullptr || revision_out == nullptr
+		|| this->processing_station_authorizer_ == nullptr)
+		return (false);
+	if (station_id == static_cast<uint32_t>(
+			MinecraftRecipeCatalog::WORKBENCH_STATION_ID))
+		wanted_block = VOXEL_GENERATOR_WORKBENCH_BLOCK_ID;
+	else if (station_id == static_cast<uint32_t>(
+			MinecraftRecipeCatalog::FURNACE_STATION_ID))
+		wanted_block = VOXEL_GENERATOR_FURNACE_BLOCK_ID;
+	else
+		return (false);
+	for (int32_t dy = -REACH; dy <= REACH; ++dy)
+	{
+		for (int32_t dz = -REACH; dz <= REACH; ++dz)
+		{
+			for (int32_t dx = -REACH; dx <= REACH; ++dx)
+			{
+				const int32_t block_x = center_x + dx;
+				const int32_t block_y = center_y + dy;
+				const int32_t block_z = center_z + dz;
+				uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
+				const double distance = static_cast<double>(dx * dx + dy * dy
+					+ dz * dz);
+
+				if (block_y < 0 || block_y >= GAME_VOXEL_CHUNK_HEIGHT
+					|| distance >= best_distance
+					|| !this->world_.block_id_at(block_x, block_y, block_z,
+						&block_id)
+					|| block_id != wanted_block)
+					continue ;
+				const WorldChunk *chunk = this->world_.find_chunk(
+					WorldCoordinates::floor_divide(block_x,
+						GAME_VOXEL_CHUNK_WIDTH),
+					WorldCoordinates::floor_divide(block_z,
+						GAME_VOXEL_CHUNK_DEPTH));
+				if (chunk == nullptr || chunk->voxel_revision == 0U
+					|| !this->processing_station_authorizer_(station_id,
+						block_x, block_y, block_z, chunk->voxel_revision,
+						this->camera_.x, this->camera_.y, this->camera_.z,
+						this->processing_station_authorizer_user_data_))
+					continue ;
+				best_distance = distance;
+				*x_out = block_x;
+				*y_out = block_y;
+				*z_out = block_z;
+				*revision_out = chunk->voxel_revision;
+				found = true;
+			}
+		}
+	}
+	return (found);
+}
+
+int32_t GameSession::build_inventory_screen(
+	InventoryScreenModel &model_out) noexcept
+{
+	std::vector<game_inventory_item_snapshot> equipment;
+	int32_t station_x = 0;
+	int32_t station_y = 0;
+	int32_t station_z = 0;
+	uint64_t station_revision = 0U;
+	int32_t result;
+
+	if (!this->active_)
+		return (FT_ERR_INVALID_OPERATION);
+	std::lock_guard<std::recursive_mutex> item_transaction_lock(
+		this->item_instance_transaction_mutex_);
+	result = game_session_snapshot_equipment(this->player_character_,
+		equipment);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	const bool workbench = this->find_nearby_station(
+		static_cast<uint32_t>(MinecraftRecipeCatalog::WORKBENCH_STATION_ID),
+		&station_x, &station_y, &station_z, &station_revision);
+	return (InventoryScreenBuilder::build(this->recipe_catalog_,
+		this->item_catalog_, this->player_character_.get_inventory(),
+		equipment, workbench, this->selected_block_id_, model_out));
+}
+
+int32_t GameSession::apply_inventory_request(
+	const InventoryScreenRequest &request) noexcept
+{
+	const GameSessionSnapshotWriter snapshot_writer = {
+		&GameSession::save_snapshot_callback, this};
+	uint64_t inventory_revision = 0U;
+	uint64_t request_id = 0U;
+	int32_t result;
+
+	if (!this->active_)
+		return (FT_ERR_INVALID_OPERATION);
+	if (request.kind == InventoryScreenRequest::NONE
+		|| request.kind == InventoryScreenRequest::CLOSE)
+		return (FT_ERR_SUCCESS);
+	std::lock_guard<std::recursive_mutex> item_transaction_lock(
+		this->item_instance_transaction_mutex_);
+	if (request.kind == InventoryScreenRequest::SELECT_BLOCK)
+	{
+		MinecraftBlockItemRule rule = {};
+
+		result = this->item_catalog_.resolve_block_item_rule(request.block_id,
+			&rule);
+		if (result != FT_ERR_SUCCESS)
+			return (result);
+		this->selected_block_id_ = request.block_id;
+		return (FT_ERR_SUCCESS);
+	}
+	result = this->player_character_.get_inventory().get_revision(
+		&inventory_revision);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	if (request.kind == InventoryScreenRequest::CRAFT)
+	{
+		MinecraftCraftActionResult craft_result = {};
+		int32_t station_x = 0;
+		int32_t station_y = 0;
+		int32_t station_z = 0;
+		uint64_t station_revision = 0U;
+
+		result = this->transaction_journal_.next_request_id(
+			WorldItemCraftTransaction::journal_scope(), &request_id);
+		if (result != FT_ERR_SUCCESS)
+			return (result);
+		if (request.station_id == static_cast<uint32_t>(
+				MinecraftRecipeCatalog::HAND_STATION_ID))
+			return (this->craft_hand_recipe(request_id, request.recipe_id, 1,
+				inventory_revision, &craft_result));
+		if (!this->find_nearby_station(request.station_id, &station_x,
+				&station_y, &station_z, &station_revision))
+			return (FT_ERR_PERMISSION_DENIED);
+		return (this->craft_station_recipe(request_id, request.recipe_id, 1,
+			inventory_revision, request.station_id, station_x, station_y,
+			station_z, station_revision, &craft_result));
+	}
+	result = this->transaction_journal_.next_request_id(
+		WorldEquipmentLoadoutTransaction::journal_scope(), &request_id);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	if (request.kind == InventoryScreenRequest::EQUIP)
+		return (WorldEquipmentLoadoutTransaction::equip(
+			this->world_item_save_path_, this->player_character_,
+			this->item_catalog_, this->transaction_journal_, request_id,
+			request.inventory_slot, inventory_revision,
+			request.equipment_slot, &snapshot_writer));
+	if (request.kind == InventoryScreenRequest::UNEQUIP)
+		return (WorldEquipmentLoadoutTransaction::unequip(
+			this->world_item_save_path_, this->player_character_,
+			this->item_catalog_, this->transaction_journal_, request_id,
+			inventory_revision, request.equipment_slot, &snapshot_writer));
+	return (FT_ERR_INVALID_ARGUMENT);
+}
+
 int32_t GameSession::unequip_equipment_item(uint64_t authenticated_actor_id,
 	uint64_t request_id,
 	uint64_t expected_inventory_revision, uint32_t equipment_slot) noexcept
@@ -11365,6 +11528,8 @@ GameSession::Action GameSession::handle_navigation()
 		return (Action::EXIT_TO_MENU);
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE)
 		return (Action::OPEN_SETTINGS);
+	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_INVENTORY) == FT_TRUE)
+		return (Action::OPEN_INVENTORY);
 	/* M shows or hides the statistics overlay: FPS, triangles, cubes and
 	 * chunks. */
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_SETTINGS) == FT_TRUE)

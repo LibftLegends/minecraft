@@ -50,6 +50,8 @@ SRC = \
     src/cards/RegenerationCardSession.cpp \
     src/cards/RegenerationCardSessionPersistence.cpp \
     src/cards/RegenerationWorldRules.cpp \
+    src/inventory/ItemNames.cpp \
+    src/inventory/InventoryScreenModel.cpp \
     src/inventory/MinecraftItemCatalog.cpp \
     src/inventory/MinecraftLootCatalog.cpp \
     src/crafting/MinecraftRecipeCatalog.cpp \
@@ -74,6 +76,7 @@ SRC = \
     src/validators/AudioValidator.cpp \
     src/validators/InterfaceValidator.cpp \
     src/validators/AnimationValidator.cpp \
+    src/validators/CraftingValidator.cpp \
     src/validators/PlantValidator.cpp \
     src/validators/FluidValidator.cpp \
     src/validators/BlockVisualsValidator.cpp \
@@ -236,6 +239,7 @@ SRC = \
     src/menu/CreditsScene.cpp \
     src/menu/LoadingScene.cpp \
     src/menu/InGameSettingsScene.cpp \
+    src/menu/InventoryScene.cpp \
 
 MM_SRC =
 

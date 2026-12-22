@@ -16,6 +16,7 @@ class MenuCanvas
 		bool					key_down;
 		bool					key_enter;
 		bool					key_escape;
+		bool					key_inventory;
 	};
 
 	struct						Colors

@@ -26,7 +26,8 @@ static bool menu_input_changed(const MenuCanvas::MenuInput &left,
         || left.mouse_clicked != right.mouse_clicked
         || left.key_up != right.key_up || left.key_down != right.key_down
         || left.key_enter != right.key_enter
-        || left.key_escape != right.key_escape;
+        || left.key_escape != right.key_escape
+        || left.key_inventory != right.key_inventory;
 }
 
 std::string MenuController::make_seed()
@@ -49,6 +50,7 @@ MenuController::MenuController()
     : canvas_(), phase_(Phase::MAIN_MENU), main_scene_(new MainMenuScene()),
       settings_scene_(new SettingsScene()), credits_scene_(new CreditsScene()),
       loading_scene_(new LoadingScene()), in_game_scene_(new InGameSettingsScene()),
+      inventory_scene_(new InventoryScene()),
       wants_start_(false), wants_exit_(false), dismissed_in_game_(false), wants_main_menu_(false),
       canvas_dirty_(true), overlay_dirty_(true), has_last_input_(false), last_input_()
 {
@@ -58,6 +60,7 @@ MenuController::MenuController(const MenuController &other)
     : canvas_(), phase_(Phase::MAIN_MENU), main_scene_(new MainMenuScene()),
       settings_scene_(new SettingsScene()), credits_scene_(new CreditsScene()),
       loading_scene_(new LoadingScene()), in_game_scene_(new InGameSettingsScene()),
+      inventory_scene_(new InventoryScene()),
       wants_start_(false), wants_exit_(false), dismissed_in_game_(false), wants_main_menu_(false),
       canvas_dirty_(true), overlay_dirty_(true), has_last_input_(false), last_input_()
 {
@@ -86,6 +89,8 @@ MenuScene *MenuController::current_scene()
 		return (loading_scene_.get());
 	case Phase::IN_GAME_SETTINGS:
 		return (in_game_scene_.get());
+	case Phase::INVENTORY:
+		return (inventory_scene_.get());
 	default:
 		return (main_scene_.get());
 	}
@@ -131,6 +136,15 @@ void MenuController::show_in_game_settings()
 {
     phase_ = Phase::IN_GAME_SETTINGS;
     in_game_scene_->on_enter();
+    canvas_dirty_ = true;
+    overlay_dirty_ = true;
+    clear_flags();
+}
+
+void MenuController::show_inventory()
+{
+    phase_ = Phase::INVENTORY;
+    inventory_scene_->on_enter();
     canvas_dirty_ = true;
     overlay_dirty_ = true;
     clear_flags();
@@ -214,6 +228,12 @@ void MenuController::render_overlay(ft_render_framebuffer &framebuffer)
     canvas_dirty_ = true;
 }
 
+void MenuController::request_redraw()
+{
+	canvas_dirty_ = true;
+	overlay_dirty_ = true;
+}
+
 void MenuController::clear_flags()
 {
 	wants_start_ = false;
@@ -276,4 +296,8 @@ const std::string &MenuController::start_seed() const
 MenuCanvas &MenuController::canvas()
 {
 	return (canvas_);
+}
+InventoryScene &MenuController::inventory_scene()
+{
+	return (*inventory_scene_.get());
 }

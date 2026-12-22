@@ -15,6 +15,7 @@
 # include "../../src/validators/AudioValidator.hpp"
 # include "../../src/validators/InterfaceValidator.hpp"
 # include "../../src/validators/AnimationValidator.hpp"
+# include "../../src/validators/CraftingValidator.hpp"
 # include "../../src/validators/PlantValidator.hpp"
 # include "../../src/validators/FluidValidator.hpp"
 # include "../../src/validators/BlockVisualsValidator.hpp"
@@ -57,6 +58,7 @@ class ApplicationValidator
 	static int validate_audio();
 	static int validate_interface();
 	static int validate_animation();
+	static int validate_crafting();
 	static int validate_plants();
 	static int validate_fluids();
 	static int validate_blocks();
