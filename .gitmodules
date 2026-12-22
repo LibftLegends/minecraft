@@ -1,4 +1,4 @@
 [submodule "Libft"]
 	path = Libft
-	url = https://github.com/Adyem/Libft
-	branch = main
+	url = git@github.com:LibftLegends/Libft.git
+	branch = agent/compression-analytics-cardgame-scripting

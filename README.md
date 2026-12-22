@@ -11,6 +11,18 @@ The prototype is built around Libft DUMB for window/input glue and Libft
 Voxel/Game modules for chunk storage, deterministic terrain data, and mesh
 generation.
 
+## Campus builds
+
+Run `make -j1 campus` for normal and analytics builds, `make -j1 campus-analytics`
+for analytics alone, or `make -j1 campus-tests` to build the tests.
+Use `make -j1 campus-plan` to preview the normal build.
+
+Each checkout gets its own `~/goinfre/voxel-build-*` directory for objects,
+dependencies, intermediate archives and compiler scratch space. The target
+stops if `~/goinfre` is unavailable. Game executables stay in the checkout.
+Run `make -j1 campus-clean` in the same checkout to remove its campus cache.
+Run `make -j1 clean-logs` to remove Libft diagnostics under `tmp/build_logs/`.
+
 ## Current Focus
 
 Building `ft_minecraft` on top of the working `ft_vox` engine. See
@@ -76,8 +88,11 @@ removed.
 For build-system diagnostics that intentionally bypass the summary wrapper,
 use `make internal-all` or `make internal-tests`.
 
-Native ft_vox objects are stored under configuration-specific `objs_*_cfg...`
-directories. Changing compiler flags, optimization, debug, coverage, LTO, or
+Native ft_vox objects and linker response files are stored under
+configuration-specific directories in `build/`. Debug and test executables
+are in `build/bin/`. The normal and analytics game executables are built at
+the project root. Runtime analytics and validator reports are in `build_logs/`.
+Changing compiler flags, optimization, debug, coverage, LTO, or
 feature-detection inputs therefore cannot reuse incompatible objects from a
 previous configuration.
 

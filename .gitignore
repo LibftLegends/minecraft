@@ -6,6 +6,24 @@ automated_tests.exe
 objs/
 objs_debug/
 objs_tests/
+/objs_analytics/
 /objs*_cfg*/
 build_logs/
+/test_failures.log
+/build/
+/tmp/
+/ft_vox_analytics
+/ft_vox_analytics.exe
+/ft_vox_debug.exe
 ft_vox_config.json
+/saves/
+
+# Root-level build and diagnostics artifacts
+/ft_vox.rsp
+/ft_vox_analytics.rsp
+/minecraft_analytics.jsonl
+/minecraft_world_analytics.jsonl
+/minecraft_block_edit_workload.jsonl
+/minecraft_lighting_edit_matrix_*.jsonl
+/minecraft_lighting_harness_*.jsonl
+/minecraft_lighting_watchdog_*.json
