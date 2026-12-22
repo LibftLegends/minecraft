@@ -5,7 +5,7 @@ Date: 2026-12-18. Method: static code reading only. Nothing was built or run,
 so "Done" means "the code exists", not "verified working". Re-verify after a
 clean build and `make test`.
 
-## Status, 2026-12-21
+## Status, 2026-12-22
 
 Since the evaluation, the World, Rendering, Camera and movement, Sound,
 Interface and Animations lists below were implemented, one commit per item.
@@ -28,9 +28,15 @@ Still open:
   overlay, and listen to the music and effects (volumes and tuning are guesses).
 - **Linux** build and the ALSA streaming path are unverified (ALSA was only
   compile-checked against stub headers); Windows has no streaming backend.
-- **Bonus** items (section 2) are untouched.
-- Libft has one local commit not yet pushed (the player list control); the
-  rest of this work is committed, and pushing is left to you.
+- **Bonus** items (section 2): all done and committed one by one except the
+  nether portal and the online map, which were left out on purpose. Each row
+  in section 2 says what was built, what its validator (`--validate-blocks`,
+  `-fluids`, `-plants`, `-crafting`, `-bow`, `-villages`, `-stereo`) checks and
+  what is not done. Not done inside them: furnace smelting from the crafting
+  screen, arrows stuck in blocks, villager doors, beds and breeding.
+- Libft has several local commits not yet pushed (player list control, new
+  blocks, `voxel_grow_tree`, inventory control); the rest of this work is
+  committed in this repository, and pushing is left to you.
 
 ## 0. Fix first: Libft submodule mismatch
 
