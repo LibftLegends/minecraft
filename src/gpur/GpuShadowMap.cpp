@@ -133,15 +133,15 @@ bool GpuShadowMap::initialize()
 	glDrawBuffer(GL_NONE);
 	glReadBuffer(GL_NONE);
 	status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+	/* Clear the depth texture without changing the menu's viewport. */
+	if (status == GL_FRAMEBUFFER_COMPLETE)
+		glClear(GL_DEPTH_BUFFER_BIT);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	if (status != GL_FRAMEBUFFER_COMPLETE)
 	{
 		destroy();
 		return (false);
 	}
-	/* Start fully lit, so sampling before the first pass shows no shadow. */
-	begin();
-	end(0, 0);
 	return (true);
 }
 
