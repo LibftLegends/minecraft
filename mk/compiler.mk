@@ -104,7 +104,8 @@ export COMPILE_FLAGS
 
 ifeq ($(OS),Windows_NT)
     # winmm: Libft's waveOut sound device.
-    LDFLAGS = -lopengl32 -lgdi32 -lwinmm -lws2_32 -ldbghelp -lz
+    # World instances in persistence and validation exceed the default MinGW stack.
+    LDFLAGS = -lopengl32 -lgdi32 -lwinmm -lws2_32 -ldbghelp -lz -Wl,--stack,8388608
     ifneq ($(OPT_LEVEL),0)
         LDFLAGS += -s -Wl,--gc-sections
     endif

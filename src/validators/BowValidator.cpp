@@ -63,7 +63,7 @@ namespace
 		return (1);
 	}
 
-	static bool near(double left, double right, double tolerance = 1.0e-6)
+	static bool nearly_equal(double left, double right, double tolerance = 1.0e-6)
 	{
 		return (std::fabs(left - right) <= tolerance);
 	}
@@ -73,10 +73,10 @@ namespace
 		BowDraw draw;
 		BowDraw::Result result;
 
-		if (!near(BowDraw::power_for(0.0), 0.0, 0.0) || !near(BowDraw::power_for(1.0), 1.0)
-			|| !near(BowDraw::power_for(0.5), 5.0 / 12.0)
+		if (!nearly_equal(BowDraw::power_for(0.0), 0.0, 0.0) || !nearly_equal(BowDraw::power_for(1.0), 1.0)
+			|| !nearly_equal(BowDraw::power_for(0.5), 5.0 / 12.0)
 			|| BowDraw::power_for(0.6) <= BowDraw::power_for(0.5)
-			|| !near(BowDraw::power_for(2.0), 1.0))
+			|| !nearly_equal(BowDraw::power_for(2.0), 1.0))
 			return (fail("power grows from 0 to 1 and a half pull is a bit "
 					"under half the power"));
 		if (draw.update(0.1, false, true).event != BowDraw::Event::NONE
@@ -86,13 +86,13 @@ namespace
 		if (result.event != BowDraw::Event::DRAW_STARTED || !draw.drawing())
 			return (fail("pressing starts the pull"));
 		(void)draw.update(0.484, true, true);
-		if (!near(draw.fraction(), 0.5, 0.05)
+		if (!nearly_equal(draw.fraction(), 0.5, 0.05)
 			|| draw.update(0.0, true, true).event != BowDraw::Event::NONE)
 			return (fail("holding pulls the string back"));
 		result = draw.update(0.0, false, true);
 		if (result.event != BowDraw::Event::RELEASED
-			|| !near(result.power, BowDraw::power_for(0.5), 0.05)
-			|| draw.drawing() || !near(draw.fraction(), 0.0, 0.0))
+			|| !nearly_equal(result.power, BowDraw::power_for(0.5), 0.05)
+			|| draw.drawing() || !nearly_equal(draw.fraction(), 0.0, 0.0))
 			return (fail("letting go shoots with the power of the pull"));
 		/* A pull that is too short is cancelled. */
 		(void)draw.update(0.0, true, true);
@@ -102,10 +102,10 @@ namespace
 		/* A long pull is as hard as the bow goes and no more. */
 		(void)draw.update(0.0, true, true);
 		(void)draw.update(5.0, true, true);
-		if (!near(draw.fraction(), 1.0, 0.0))
+		if (!nearly_equal(draw.fraction(), 1.0, 0.0))
 			return (fail("the pull stops at full"));
 		result = draw.update(0.0, false, true);
-		if (result.event != BowDraw::Event::RELEASED || !near(result.power, 1.0))
+		if (result.event != BowDraw::Event::RELEASED || !nearly_equal(result.power, 1.0))
 			return (fail("a full pull shoots with full power"));
 		/* Losing the bow or the arrows in the middle of a pull cancels it. */
 		(void)draw.update(0.0, true, true);
@@ -215,9 +215,9 @@ namespace
 			|| fixture->entities.snapshot_projectiles(8U, arrows)
 				!= FT_ERR_SUCCESS || arrows.size() != 1U)
 			return (fail("a full-power arrow is launched"));
-		if (!near(arrows[0].state.velocity_z, 1.25) || arrows[0].state.health != 5
-			|| !near(arrows[0].state.orientation_yaw, 0.0)
-			|| !near(arrows[0].state.orientation_pitch, 0.0)
+		if (!nearly_equal(arrows[0].state.velocity_z, 1.25) || arrows[0].state.health != 5
+			|| !nearly_equal(arrows[0].state.orientation_yaw, 0.0)
+			|| !nearly_equal(arrows[0].state.orientation_pitch, 0.0)
 			|| fixture->character.get_inventory().count_item(
 				MinecraftItemCatalog::ARROW_ITEM_ID) != 15)
 			return (fail("a full pull flies at full speed and damage and uses "
@@ -229,14 +229,14 @@ namespace
 				!= FT_ERR_SUCCESS || arrows.size() != 2U)
 			return (fail("a half-power arrow is launched"));
 		const WorldEntitySnapshot &half = arrows[1];
-		if (!near(half.state.velocity_x, 0.625) || half.state.health != 3
-			|| !near(half.state.orientation_yaw, std::atan2(1.0, 0.0)))
+		if (!nearly_equal(half.state.velocity_x, 0.625) || half.state.health != 3
+			|| !nearly_equal(half.state.orientation_yaw, std::atan2(1.0, 0.0)))
 			return (fail("a half pull flies slower and hits softer and the "
 					"arrow points where it goes"));
 		if (launch(*fixture, 300U, 0.0, 0.3, 0.4) != FT_ERR_SUCCESS
 			|| fixture->entities.snapshot_projectiles(8U, arrows)
 				!= FT_ERR_SUCCESS || arrows.size() != 3U
-			|| !near(arrows[2].state.orientation_pitch, std::atan2(0.3, 0.4),
+			|| !nearly_equal(arrows[2].state.orientation_pitch, std::atan2(0.3, 0.4),
 				1.0e-9))
 			return (fail("an arrow shot upwards points upwards"));
 		if (launch(*fixture, 400U, 0.0, 0.0, 0.01) != FT_ERR_INVALID_ARGUMENT
@@ -335,9 +335,9 @@ namespace
 			4, 0U);
 		if (flier == 0U || step(sky, nullptr, events) != FT_ERR_SUCCESS
 			|| sky.entities.get(flier, &snapshot) != FT_ERR_SUCCESS
-			|| !near(snapshot.state.position_x, 5.8) || !near(snapshot.state.position_y,
-				top + 0.4) || !near(snapshot.state.velocity_y, 0.38)
-			|| !near(snapshot.state.orientation_yaw, std::atan2(0.3, 0.0))
+			|| !nearly_equal(snapshot.state.position_x, 5.8) || !nearly_equal(snapshot.state.position_y,
+				top + 0.4) || !nearly_equal(snapshot.state.velocity_y, 0.38)
+			|| !nearly_equal(snapshot.state.orientation_yaw, std::atan2(0.3, 0.0))
 			|| snapshot.state.orientation_pitch <= 0.0 || !events.empty())
 			return (fail("an arrow in flight moves, drops and turns"));
 		/* It hits a mob in its path: damage, no drop, a sound event. */
@@ -513,7 +513,7 @@ namespace
 				+ to_player_z * to_player_z);
 
 			if (shot.shooter_entity_id != skeleton_id || shot.damage < 3
-				|| !near(length, 1.0, 1.0e-6) || flat < 1.0e-6
+				|| !nearly_equal(length, 1.0, 1.0e-6) || flat < 1.0e-6
 				|| (shot.direction_x * to_player_x
 					+ shot.direction_z * to_player_z) / flat < 0.9)
 				return (fail("shots are unit vectors aimed at the player "
@@ -615,10 +615,10 @@ namespace
 		if (!rest.empty())
 			return (fail("a hidden arm hides the bow"));
 		/* The arrow slides along between steps and never through a wall. */
-		if (!near(ProjectileClock::progress_between(1.0, 1.0), 0.0)
-			|| !near(ProjectileClock::progress_between(1.0, 1.025), 0.5, 1.0e-9)
+		if (!nearly_equal(ProjectileClock::progress_between(1.0, 1.0), 0.0)
+			|| !nearly_equal(ProjectileClock::progress_between(1.0, 1.025), 0.5, 1.0e-9)
 			|| ProjectileClock::progress_between(1.0, 2.0) > 0.9
-			|| !near(ProjectileClock::progress_between(1.0, 0.5), 0.0, 0.0))
+			|| !nearly_equal(ProjectileClock::progress_between(1.0, 0.5), 0.0, 0.0))
 			return (fail("arrows are drawn between their steps"));
 		/* The four bow sounds exist, are not silent, and differ. */
 		const SoundId ids[4] = {SoundId::BOW_DRAW, SoundId::BOW_RELEASE,

@@ -68,7 +68,7 @@ namespace
 		return (result);
 	}
 
-	static bool near(float a, float b, float tolerance)
+	static bool nearly_equal(float a, float b, float tolerance)
 	{
 		return (std::fabs(a - b) <= tolerance);
 	}
@@ -91,37 +91,37 @@ namespace
 			return (fail("a voice did not start"));
 		mixer.render(out.data(), 50);
 		for (int frame = 0; frame < 50; ++frame)
-			if (!near(out[static_cast<std::size_t>(frame * 2)], static_cast<float>(frame) / 100.0f, 1e-4f)
-				|| !near(out[static_cast<std::size_t>(frame * 2 + 1)], static_cast<float>(frame) / 100.0f, 1e-4f))
+			if (!nearly_equal(out[static_cast<std::size_t>(frame * 2)], static_cast<float>(frame) / 100.0f, 1e-4f)
+				|| !nearly_equal(out[static_cast<std::size_t>(frame * 2 + 1)], static_cast<float>(frame) / 100.0f, 1e-4f))
 				return (fail("a centred voice is not played back unchanged"));
 		mixer.render(out.data(), 100);
 		if (mixer.active_voices() != 0U || mixer.is_playing(id))
 			return (fail("a finished one-shot still holds a voice"));
-		if (!near(out[2 * 80], 0.0f, 1e-6f))
+		if (!nearly_equal(out[2 * 80], 0.0f, 1e-6f))
 			return (fail("a finished one-shot keeps sounding"));
 		/* Loops wrap around. */
 		id = mixer.play(ramp_sound(100), parameters(1.0f, 0.0f, 1.0f, true));
 		mixer.render(out.data(), 350);
 		if (!mixer.is_playing(id)
-			|| !near(out[static_cast<std::size_t>(2 * 305)], 0.05f, 1e-4f))
+			|| !nearly_equal(out[static_cast<std::size_t>(2 * 305)], 0.05f, 1e-4f))
 			return (fail("a looping voice does not wrap"));
 		mixer.stop(id, 0.0f);
 		/* Pitch 2 plays at double speed. */
 		mixer.play(ramp_sound(100), parameters(1.0f, 0.0f, 2.0f, false));
 		mixer.render(out.data(), 10);
-		if (!near(out[2 * 5], 0.10f, 1e-4f))
+		if (!nearly_equal(out[2 * 5], 0.10f, 1e-4f))
 			return (fail("double pitch is not double speed"));
 		mixer.render(out.data(), 100);
 		/* Panning: hard left silences the right channel and vice versa;
 		 * the centre keeps unit level on both. */
 		mixer.play(constant_sound(0.5f, 1000), parameters(1.0f, -1.0f, 1.0f, false));
 		mixer.render(out.data(), 8);
-		if (!near(out[2 * 4 + 1], 0.0f, 1e-4f) || out[2 * 4] <= 0.5f)
+		if (!nearly_equal(out[2 * 4 + 1], 0.0f, 1e-4f) || out[2 * 4] <= 0.5f)
 			return (fail("a hard left voice leaks to the right"));
 		mixer.render(out.data(), 1000);
 		mixer.play(constant_sound(0.5f, 1000), parameters(1.0f, 1.0f, 1.0f, false));
 		mixer.render(out.data(), 8);
-		if (!near(out[2 * 4], 0.0f, 1e-4f) || out[2 * 4 + 1] <= 0.5f)
+		if (!nearly_equal(out[2 * 4], 0.0f, 1e-4f) || out[2 * 4 + 1] <= 0.5f)
 			return (fail("a hard right voice leaks to the left"));
 		mixer.render(out.data(), 1000);
 		/* Gain changes glide without a step. */
@@ -173,7 +173,7 @@ namespace
 		float previous = 2.0f;
 
 		/* Full volume close, silent far, strictly fading in between. */
-		if (!near(SpatialAudio::compute(listener, 10.0, 70.0, -4.0).gain, 1.0f, 1e-6f)
+		if (!nearly_equal(SpatialAudio::compute(listener, 10.0, 70.0, -4.0).gain, 1.0f, 1e-6f)
 			|| SpatialAudio::compute(listener, 70.0, 70.0, -5.0).gain > 0.0f
 			|| SpatialAudio::compute(listener, 10.0 + SpatialAudio::MAXIMUM_DISTANCE,
 				70.0, -5.0).gain > 0.0f)

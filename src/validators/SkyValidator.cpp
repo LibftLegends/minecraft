@@ -38,7 +38,7 @@ namespace
 		return (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 	}
 
-	static bool near(float a, float b, float tolerance)
+	static bool nearly_equal(float a, float b, float tolerance)
 	{
 		return (std::fabs(a - b) <= tolerance);
 	}
@@ -156,16 +156,16 @@ namespace
 		camera.yaw = yaw;
 		camera.pitch = pitch;
 		GpuMvpBuilder::view_basis(right, up, forward, tangents, camera, 1920, 1080);
-		if (!near(dot3(right, right), 1.0f, 1e-4f) || !near(dot3(up, up), 1.0f, 1e-4f)
-			|| !near(dot3(forward, forward), 1.0f, 1e-4f)
-			|| !near(dot3(right, up), 0.0f, 1e-4f)
-			|| !near(dot3(right, forward), 0.0f, 1e-4f)
-			|| !near(dot3(up, forward), 0.0f, 1e-4f))
+		if (!nearly_equal(dot3(right, right), 1.0f, 1e-4f) || !nearly_equal(dot3(up, up), 1.0f, 1e-4f)
+			|| !nearly_equal(dot3(forward, forward), 1.0f, 1e-4f)
+			|| !nearly_equal(dot3(right, up), 0.0f, 1e-4f)
+			|| !nearly_equal(dot3(right, forward), 0.0f, 1e-4f)
+			|| !nearly_equal(dot3(up, forward), 0.0f, 1e-4f))
 			return (fail("camera basis is not orthonormal"));
 		/* Forward matches the direction the camera looks (yaw about Y). */
-		if (!near(forward[0], static_cast<float>(std::sin(yaw) * std::cos(pitch)), 1e-4f)
-			|| !near(forward[1], static_cast<float>(std::sin(pitch)), 1e-4f)
-			|| !near(forward[2], static_cast<float>(std::cos(yaw) * std::cos(pitch)), 1e-4f))
+		if (!nearly_equal(forward[0], static_cast<float>(std::sin(yaw) * std::cos(pitch)), 1e-4f)
+			|| !nearly_equal(forward[1], static_cast<float>(std::sin(pitch)), 1e-4f)
+			|| !nearly_equal(forward[2], static_cast<float>(std::cos(yaw) * std::cos(pitch)), 1e-4f))
 			return (fail("forward does not match yaw and pitch"));
 		if (tangents[0] <= 0.0f || tangents[1] <= 0.0f)
 			return (fail("view plane extent is not positive"));
@@ -206,7 +206,7 @@ int SkyValidator::validate() const
 		const AtmosphereState state = GpuAtmosphere::state_at(fraction);
 		const float length = std::sqrt(dot3(state.sun_direction, state.sun_direction));
 
-		if (!near(length, 1.0f, 1e-4f))
+		if (!nearly_equal(length, 1.0f, 1e-4f))
 			return (fail("sun direction is not a unit vector"));
 		if (check_colours(state) != 0)
 			return (1);
@@ -227,8 +227,8 @@ int SkyValidator::validate() const
 		const AtmosphereState a = GpuAtmosphere::state_at(0.1);
 		const AtmosphereState b = GpuAtmosphere::state_at(1.1);
 
-		if (!near(a.sun_direction[0], b.sun_direction[0], 1e-5f)
-			|| !near(a.daylight, b.daylight, 1e-5f))
+		if (!nearly_equal(a.sun_direction[0], b.sun_direction[0], 1e-5f)
+			|| !nearly_equal(a.daylight, b.daylight, 1e-5f))
 			return (fail("the day is not periodic"));
 	}
 	/* The clock starts in the morning and one day takes DAY_LENGTH_SECONDS. */
@@ -255,7 +255,7 @@ int SkyValidator::validate() const
 		if (short_fog.end >= 100.0f || short_fog.start >= short_fog.end)
 			return (fail("fog does not follow the render distance"));
 		for (int channel = 0; channel < 3; ++channel)
-			if (!near(fog.color[channel], noon.horizon_color[channel], 1e-6f))
+			if (!nearly_equal(fog.color[channel], noon.horizon_color[channel], 1e-6f))
 				return (fail("fog colour differs from the horizon"));
 		GpuAtmosphere::cloud_tint(day_tint, noon);
 		GpuAtmosphere::cloud_tint(night_tint, midnight);

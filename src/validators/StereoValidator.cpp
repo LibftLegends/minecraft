@@ -42,7 +42,7 @@ namespace
 		return (1);
 	}
 
-	static bool near(double left, double right, double tolerance)
+	static bool nearly_equal(double left, double right, double tolerance)
 	{
 		return (std::fabs(left - right) <= tolerance);
 	}
@@ -136,36 +136,36 @@ namespace
 		SpatialResult open;
 		SpatialResult blocked;
 
-		if (!near(SpatialAudio::interaural_delay(0.0f), 0.0, 1.0e-9)
-			|| !near(SpatialAudio::interaural_delay(1.0f), 0.00066, 0.00004)
-			|| !near(SpatialAudio::interaural_delay(-1.0f), -0.00066, 0.00004)
+		if (!nearly_equal(SpatialAudio::interaural_delay(0.0f), 0.0, 1.0e-9)
+			|| !nearly_equal(SpatialAudio::interaural_delay(1.0f), 0.00066, 0.00004)
+			|| !nearly_equal(SpatialAudio::interaural_delay(-1.0f), -0.00066, 0.00004)
 			|| SpatialAudio::interaural_delay(0.5f) >= SpatialAudio::interaural_delay(1.0f)
 			|| SpatialAudio::interaural_delay(0.5f) <= 0.0f)
 			return (fail("the delay between the ears is about 0.66 ms at the "
 					"side and grows with the angle"));
-		if (!near(SpatialAudio::cutoff_for_darkness(0.0f), 18000.0, 1.0)
-			|| !near(SpatialAudio::cutoff_for_darkness(1.0f), 700.0, 1.0)
+		if (!nearly_equal(SpatialAudio::cutoff_for_darkness(0.0f), 18000.0, 1.0)
+			|| !nearly_equal(SpatialAudio::cutoff_for_darkness(1.0f), 700.0, 1.0)
 			|| SpatialAudio::cutoff_for_darkness(0.5f)
 				>= SpatialAudio::cutoff_for_darkness(0.2f))
 			return (fail("darker sounds are filtered harder"));
 		/* Yaw 0 faces +z, and the listener's right is +x. */
 		right = SpatialAudio::compute(listener, 8.0, 0.0, 0.0);
 		left = SpatialAudio::compute(listener, -8.0, 0.0, 0.0);
-		if (!(right.delay_left > 0.0003f) || !near(right.delay_right, 0.0, 1.0e-9)
-			|| !(left.delay_right > 0.0003f) || !near(left.delay_left, 0.0, 1.0e-9)
-			|| !near(right.delay_left, left.delay_right, 1.0e-6)
+		if (!(right.delay_left > 0.0003f) || !nearly_equal(right.delay_right, 0.0, 1.0e-9)
+			|| !(left.delay_right > 0.0003f) || !nearly_equal(left.delay_left, 0.0, 1.0e-9)
+			|| !nearly_equal(right.delay_left, left.delay_right, 1.0e-6)
 			|| right.pan <= 0.9f || left.pan >= -0.9f)
 			return (fail("a sound on the right reaches the left ear later"));
 		ahead = SpatialAudio::compute(listener, 0.0, 0.0, 10.0);
 		behind = SpatialAudio::compute(listener, 0.0, 0.0, -10.0);
-		if (!near(ahead.front, 1.0, 1.0e-6) || !near(behind.front, -1.0, 1.0e-6)
-			|| !near(ahead.delay_left, 0.0, 1.0e-9) || !near(ahead.delay_right, 0.0, 1.0e-9)
+		if (!nearly_equal(ahead.front, 1.0, 1.0e-6) || !nearly_equal(behind.front, -1.0, 1.0e-6)
+			|| !nearly_equal(ahead.delay_left, 0.0, 1.0e-9) || !nearly_equal(ahead.delay_right, 0.0, 1.0e-9)
 			|| !(behind.gain < ahead.gain * 0.9f)
 			|| !(behind.darkness > ahead.darkness))
 			return (fail("sounds behind are quieter and duller"));
 		near_source = SpatialAudio::compute(listener, 0.0, 0.0, 5.0);
 		far_source = SpatialAudio::compute(listener, 0.0, 0.0, 40.0);
-		if (!near(near_source.darkness, 0.0, 1.0e-9) || !(far_source.darkness > 0.3f)
+		if (!nearly_equal(near_source.darkness, 0.0, 1.0e-9) || !(far_source.darkness > 0.3f)
 			|| far_source.darkness > 1.0f)
 			return (fail("distant sounds lose their highs, near ones do not"));
 		listener.yaw = 1.5707963267948966;
@@ -175,11 +175,11 @@ namespace
 		listener.yaw = 0.0;
 		open = SpatialAudio::compute_occluded(listener, 0.0, 0.0, 6.0, 0.0f);
 		blocked = SpatialAudio::compute_occluded(listener, 0.0, 0.0, 6.0, 1.0f);
-		if (!near(open.gain, SpatialAudio::compute(listener, 0.0, 0.0, 6.0).gain,
+		if (!nearly_equal(open.gain, SpatialAudio::compute(listener, 0.0, 0.0, 6.0).gain,
 				1.0e-6) || !(blocked.gain < open.gain * 0.6f)
 			|| !(blocked.darkness > open.darkness + 0.5f)
 			|| blocked.darkness > 1.0f
-			|| !near(SpatialAudio::compute_occluded(listener, 0.0, 0.0, 6.0, 5.0f).gain,
+			|| !nearly_equal(SpatialAudio::compute_occluded(listener, 0.0, 0.0, 6.0, 5.0f).gain,
 				blocked.gain, 1.0e-9))
 			return (fail("rock in the way makes a sound quieter and duller"));
 		return (0);
@@ -238,7 +238,7 @@ namespace
 				false, noise_sound());
 
 			if (!(brightness(noisy, 0) < brightness(noisy, 1) * 0.8)
-				|| !near(brightness(flat, 0), brightness(flat, 1), 0.05))
+				|| !nearly_equal(brightness(flat, 0), brightness(flat, 1), 0.05))
 				return (fail("the far ear hears fewer highs than the near one"));
 		}
 		/* A dark voice is dull in both ears, a clear one is not. */
@@ -250,7 +250,7 @@ namespace
 
 			if (!(brightness(dull, 0) < brightness(clear, 0) * 0.3)
 				|| !(brightness(dull, 1) < brightness(clear, 1) * 0.3)
-				|| !near(brightness(clear, 0), brightness(clear, 1), 0.02))
+				|| !nearly_equal(brightness(clear, 0), brightness(clear, 1), 0.02))
 				return (fail("darkness takes the highs from both ears"));
 			if (energy(dull, 0) > energy(clear, 0) * 1.05)
 				return (fail("filtering never adds energy"));
@@ -299,8 +299,8 @@ namespace
 			return (fail("a sound is louder in the ear it is nearer to"));
 		if (!(brightness(from_right, 0) < brightness(from_right, 1) * 0.9))
 			return (fail("the far ear of a real sound is duller"));
-		if (!near(energy(ahead, 0), energy(ahead, 1), energy(ahead, 0) * 0.05)
-			|| !near(brightness(ahead, 0), brightness(ahead, 1), 0.02))
+		if (!nearly_equal(energy(ahead, 0), energy(ahead, 1), energy(ahead, 0) * 0.05)
+			|| !nearly_equal(brightness(ahead, 0), brightness(ahead, 1), 0.02))
 			return (fail("a sound straight ahead is the same in both ears"));
 		if (!(energy(behind, 0) + energy(behind, 1)
 				< (energy(ahead, 0) + energy(ahead, 1)) * 0.85)
@@ -361,10 +361,10 @@ namespace
 		listener.y = std::floor(top) + 1.5;
 		audio.set_listener(listener);
 		game_audio.bind(&audio);
-		if (!near(game_audio.occlusion_to(0.5, listener.y, 0.5), 0.0, 1.0e-9))
+		if (!nearly_equal(game_audio.occlusion_to(0.5, listener.y, 0.5), 0.0, 1.0e-9))
 			return (fail("no world, no occlusion... and none at the listener"));
 		game_audio.bind_world(world.get());
-		if (!near(game_audio.occlusion_to(0.5, listener.y + 10.0, 0.5), 0.0, 1.0e-9))
+		if (!nearly_equal(game_audio.occlusion_to(0.5, listener.y + 10.0, 0.5), 0.0, 1.0e-9))
 			return (fail("a sound above in the open air is not muffled"));
 		if (!(game_audio.occlusion_to(0.5, listener.y - 9.0, 0.5) >= 0.99f))
 			return (fail("a sound deep underground is muffled by the ground"));
