@@ -207,8 +207,13 @@ int32_t VillagerSimulation::populate(World &world, WorldEntityStore &entities,
 			/* Spread the starting places out by a fixed shuffle of the spots. */
 			for (std::size_t index = spots.size(); index > 1U; --index)
 			{
+#if defined(__linux__)
+				/* uint64_t is size_t on Linux, so a cast would be useless. */
+				const std::size_t other = (site.hash >> (index % 40U)) % index;
+#else
 				const std::size_t other = static_cast<std::size_t>(
 					(site.hash >> (index % 40U)) % index);
+#endif
 
 				std::swap(spots[index - 1U], spots[other]);
 			}

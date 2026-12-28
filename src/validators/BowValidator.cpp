@@ -73,7 +73,7 @@ namespace
 		BowDraw draw;
 		BowDraw::Result result;
 
-		if (BowDraw::power_for(0.0) != 0.0 || !near(BowDraw::power_for(1.0), 1.0)
+		if (!near(BowDraw::power_for(0.0), 0.0, 0.0) || !near(BowDraw::power_for(1.0), 1.0)
 			|| !near(BowDraw::power_for(0.5), 5.0 / 12.0)
 			|| BowDraw::power_for(0.6) <= BowDraw::power_for(0.5)
 			|| !near(BowDraw::power_for(2.0), 1.0))
@@ -92,7 +92,7 @@ namespace
 		result = draw.update(0.0, false, true);
 		if (result.event != BowDraw::Event::RELEASED
 			|| !near(result.power, BowDraw::power_for(0.5), 0.05)
-			|| draw.drawing() || draw.fraction() != 0.0)
+			|| draw.drawing() || !near(draw.fraction(), 0.0, 0.0))
 			return (fail("letting go shoots with the power of the pull"));
 		/* A pull that is too short is cancelled. */
 		(void)draw.update(0.0, true, true);
@@ -102,7 +102,7 @@ namespace
 		/* A long pull is as hard as the bow goes and no more. */
 		(void)draw.update(0.0, true, true);
 		(void)draw.update(5.0, true, true);
-		if (draw.fraction() != 1.0)
+		if (!near(draw.fraction(), 1.0, 0.0))
 			return (fail("the pull stops at full"));
 		result = draw.update(0.0, false, true);
 		if (result.event != BowDraw::Event::RELEASED || !near(result.power, 1.0))
@@ -618,7 +618,7 @@ namespace
 		if (!near(ProjectileClock::progress_between(1.0, 1.0), 0.0)
 			|| !near(ProjectileClock::progress_between(1.0, 1.025), 0.5, 1.0e-9)
 			|| ProjectileClock::progress_between(1.0, 2.0) > 0.9
-			|| ProjectileClock::progress_between(1.0, 0.5) != 0.0)
+			|| !near(ProjectileClock::progress_between(1.0, 0.5), 0.0, 0.0))
 			return (fail("arrows are drawn between their steps"));
 		/* The four bow sounds exist, are not silent, and differ. */
 		const SoundId ids[4] = {SoundId::BOW_DRAW, SoundId::BOW_RELEASE,

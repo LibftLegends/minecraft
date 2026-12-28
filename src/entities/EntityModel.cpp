@@ -54,19 +54,19 @@ namespace
 		double z = p.z - part.pivot.z;
 		double rotated;
 
-		if (part.swing_z != 0.0)
+		if (std::fabs(part.swing_z) > 0.0)
 		{
 			rotated = x * std::cos(part.swing_z) - y * std::sin(part.swing_z);
 			y = x * std::sin(part.swing_z) + y * std::cos(part.swing_z);
 			x = rotated;
 		}
-		if (part.swing_x != 0.0)
+		if (std::fabs(part.swing_x) > 0.0)
 		{
 			rotated = y * std::cos(part.swing_x) - z * std::sin(part.swing_x);
 			z = y * std::sin(part.swing_x) + z * std::cos(part.swing_x);
 			y = rotated;
 		}
-		if (part.swing_y != 0.0)
+		if (std::fabs(part.swing_y) > 0.0)
 		{
 			rotated = x * std::cos(part.swing_y) + z * std::sin(part.swing_y);
 			z = -x * std::sin(part.swing_y) + z * std::cos(part.swing_y);

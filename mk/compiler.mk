@@ -119,7 +119,8 @@ else ifeq ($(UNAME_S),Darwin)
 else
     # -lasound: Libft's ALSA sound device (the game streams its mixer to it);
     # -ldl and -pthread: Libft's threading and dynamic loading.
-    LDFLAGS = -lX11 -lXext -lXi -lGL -lz -ldl -pthread
+    # -lsqlite3, -lssl and -lcrypto: Libft's storage and TLS networking.
+    LDFLAGS = -lX11 -lXext -lXi -lGL -lz -ldl -pthread -lsqlite3 -lssl -lcrypto
     HAVE_ALSA := $(shell printf 'int main(void){return 0;}\n' | $(CC) -x c++ - -lasound -o /dev/null >/dev/null 2>&1 && echo 1 || echo 0)
     ifeq ($(HAVE_ALSA),1)
         LDFLAGS += -lasound

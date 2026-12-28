@@ -53,7 +53,9 @@ bool GpuEntityRenderer::initialize(const std::string &shader_dir)
 	glBufferData(GL_ARRAY_BUFFER, 0, nullptr, GL_DYNAMIC_DRAW);
 	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
 		static_cast<GLsizei>(sizeof(EntityModelVertex)),
-		reinterpret_cast<const void *>(offsetof(EntityModelVertex, position)));
+		nullptr);
+	static_assert(offsetof(EntityModelVertex, position) == 0,
+		"position must stay the first attribute");
 	glEnableVertexAttribArray(0);
 	glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE,
 		static_cast<GLsizei>(sizeof(EntityModelVertex)),

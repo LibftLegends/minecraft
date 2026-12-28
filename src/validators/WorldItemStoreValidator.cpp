@@ -4373,10 +4373,14 @@ int WorldItemStoreValidator::validate() const
 	{
 		std::vector<uint8_t> corrupted = regeneration_card_bytes;
 
-		corrupted[corrupted.size() - 9U] ^= 0x01U;
-		if (card_session_corrupt->restore_snapshot(corrupted.data(),
+		if (corrupted.size() < 9U)
+			error_code = FT_ERR_INVALID_STATE;
+		else
+			corrupted[corrupted.size() - 9U] ^= 0x01U;
+		if (error_code == FT_ERR_SUCCESS
+			&& (card_session_corrupt->restore_snapshot(corrupted.data(),
 				corrupted.size()) != FT_ERR_INVALID_ARGUMENT
-			|| card_session_corrupt->is_initialized())
+			|| card_session_corrupt->is_initialized()))
 			error_code = FT_ERR_INVALID_STATE;
 	}
 	if (card_session_source != nullptr

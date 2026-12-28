@@ -383,7 +383,7 @@ double PlayerMovement::swim_target_velocity(const Camera &camera,
 	 * surfaces along the view; a motionless one sinks slowly. */
 	if (input.jump_held == true)
 		target = SWIM_VERTICAL_SPEED;
-	else if (head_submerged == true && forward != 0.0)
+	else if (head_submerged == true && std::fabs(forward) > 0.0)
 		target = std::sin(camera.pitch) * forward * SWIM_VERTICAL_SPEED;
 	else
 		target = -SWIM_SINK_SPEED;

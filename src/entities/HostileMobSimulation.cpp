@@ -554,7 +554,7 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 				blocked_x = move_axis(world, kind, state, 0, distance_x);
 				blocked_z = move_axis(world, kind, state, 2, distance_z);
 				if (grounded && (blocked_x || blocked_z) && !jumped_for_wall
-					&& (move_x != 0.0 || move_z != 0.0)
+					&& (std::fabs(move_x) > 0.0 || std::fabs(move_z) > 0.0)
 					&& !box_collides(world, kind, state.position_x
 						+ (blocked_x ? move_x * 0.45 : 0.0),
 						state.position_y + 1.1, state.position_z
@@ -578,7 +578,7 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 		}
 		state.velocity_x = move_x * kind.speed;
 		state.velocity_z = move_z * kind.speed;
-		if (move_x != 0.0 || move_z != 0.0)
+		if (std::fabs(move_x) > 0.0 || std::fabs(move_z) > 0.0)
 			state.orientation_yaw = std::atan2(move_x, move_z);
 		else if (chasing && distance_flat > 0.01)
 			state.orientation_yaw = std::atan2(offset_x, offset_z);
@@ -600,12 +600,12 @@ int32_t HostileMobSimulation::update(World &world, WorldEntityStore &entities,
 				&& now >= state.tick && now - state.tick >= 450U)
 				state.action_state = static_cast<uint32_t>(
 					EntityState::ActionState::WALKING);
-			else if (!attacked && (move_x != 0.0 || move_z != 0.0)
+			else if (!attacked && (std::fabs(move_x) > 0.0 || std::fabs(move_z) > 0.0)
 				&& state.action_state != static_cast<uint32_t>(
 					EntityState::ActionState::ATTACKING))
 				state.action_state = static_cast<uint32_t>(
 					EntityState::ActionState::WALKING);
-			else if (!attacked && move_x == 0.0 && move_z == 0.0
+			else if (!attacked && std::fabs(move_x) <= 0.0 && std::fabs(move_z) <= 0.0
 				&& state.action_state != static_cast<uint32_t>(
 					EntityState::ActionState::ATTACKING))
 				state.action_state = static_cast<uint32_t>(
