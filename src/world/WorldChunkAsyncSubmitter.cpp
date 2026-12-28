@@ -224,7 +224,12 @@ int32_t WorldChunkAsyncSubmitter::submit_dirty_remeshes(
 	 */
 	playable_ring_ready = playable_ring_is_ready(streamer);
 	local_only = !playable_ring_ready;
-	if (streamer.stream_frame_ < streamer.next_remesh_submission_frame_)
+	/* Keep the startup throttle, but don't leave the worker idle for an
+	 * extra frame between adjacent light updates once the ring is ready. */
+	if (streamer.stream_frame_ < streamer.next_remesh_submission_frame_
+		&& (!playable_ring_ready
+			|| streamer.generation_pipeline_.remesh_in_flight_count() != 0U
+			|| streamer.stream_frame_ + 1U < streamer.next_remesh_submission_frame_))
 		return (FT_ERR_SUCCESS);
 	/* A background arrival must eventually receive service even when visible
 	 * edits keep producing interactive invalidations.  The worker's existing

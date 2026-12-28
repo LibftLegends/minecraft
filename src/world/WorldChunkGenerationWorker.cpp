@@ -2986,7 +2986,7 @@ std::unique_ptr<WorldGenerationPipeline::Result> WorldChunkGenerationWorker::pro
 					for (const auto &delta : result->incremental_light_deltas)
 						(*samples)[WorldChunkReadState::light_offset(delta.local_x(),
 							delta.local_y(), delta.local_z())] = delta.packed_light();
-					result->incremental_light_samples = std::move(samples);
+					result->published_light_samples = std::move(samples);
 				}
 				catch (const std::bad_alloc &)
 				{
@@ -3115,6 +3115,38 @@ std::unique_ptr<WorldGenerationPipeline::Result> WorldChunkGenerationWorker::pro
 	if (result->error_code != FT_ERR_SUCCESS)
 		result->mesh.reset();
 	else
+	{
 		describe_light_boundary_changes(*request.snapshot, *result);
+		/* Reuse the consumed snapshot buffer. Flatten the solved light here
+		 * so publication under the world lock can share the block sections. */
+		try
+		{
+			auto samples = std::make_shared<std::vector<uint8_t>>(
+				std::move(request.snapshot->existing_light));
+			samples->resize(WorldChunkReadState::LIGHT_SAMPLE_COUNT);
+			constexpr int32_t height = GAME_VOXEL_CHUNK_HEIGHT
+				/ GAME_VOXEL_CHUNK_SECTION_COUNT;
+			for (int32_t index = 0; index < GAME_VOXEL_CHUNK_SECTION_COUNT; ++index)
+			{
+				const auto &section = result->light->get_section(static_cast<uint8_t>(index));
+				for (int32_t z = 0; z < GAME_VOXEL_CHUNK_DEPTH; ++z)
+				{
+					const int32_t base = index * height;
+					auto *row = samples->data() + WorldChunkReadState::light_offset(0, base, z);
+					if (section.is_uniform())
+						std::fill_n(row, height * GAME_VOXEL_CHUNK_WIDTH, section.get_uniform());
+					else
+						for (int32_t y = base; y < base + height; ++y)
+							for (int32_t x = 0; x < GAME_VOXEL_CHUNK_WIDTH; ++x)
+								*row++ = result->light->get(x, y, z);
+				}
+			}
+			result->published_light_samples = std::move(samples);
+		}
+		catch (const std::bad_alloc &)
+		{
+			result->error_code = FT_ERR_NO_MEMORY;
+		}
+	}
 	return (result);
 }

@@ -268,6 +268,34 @@ bool HostileMobSimulation::is_hostile_kind(uint32_t type) noexcept
 		|| type == static_cast<uint32_t>(EntityState::Kind::SPIDER));
 }
 
+bool HostileMobSimulation::intersect_body(const EntityState &state,
+	const Camera &camera, double dx, double dy, double dz,
+	double &distance) noexcept
+{
+	const MobKind kind = mob_kind(state.type);
+	double entry = 0.0;
+	double exit_distance = distance;
+	const auto clip = [&](double offset, double direction, double extent)
+	{
+		if (std::abs(direction) < 1e-10)
+			return (std::abs(offset) <= extent);
+		const double center = offset / direction;
+		const double radius = extent / std::abs(direction);
+		entry = std::max(entry, center - radius);
+		exit_distance = std::min(exit_distance, center + radius);
+		return (entry <= exit_distance);
+	};
+
+	if (!is_hostile_kind(state.type)
+		|| !clip(state.position_x - camera.x, dx, kind.half_width)
+		|| !clip(state.position_y + kind.height * 0.5 - camera.y,
+			dy, kind.height * 0.5)
+		|| !clip(state.position_z - camera.z, dz, kind.half_width))
+		return (false);
+	distance = entry;
+	return (true);
+}
+
 bool HostileMobSimulation::can_stand_at(const World &world, uint32_t type,
 	double x, double y, double z) noexcept
 {

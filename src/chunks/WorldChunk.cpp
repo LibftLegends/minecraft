@@ -276,27 +276,24 @@ int32_t WorldChunk::move(WorldChunk &other) noexcept
 
 bool WorldChunk::mesh_is_drawable(const chunk_mesh &mesh) noexcept
 {
-	ft_size_t index;
+	const auto vertex_count = mesh.vertices.size();
+	const auto solid_count = mesh.solid_indices.size();
+	const auto water_count = mesh.water_indices.size();
 
-	if (mesh.has_occupied_bounds != FT_TRUE || mesh.vertices.empty()
-		|| (mesh.solid_indices.empty() && mesh.water_indices.empty())
-		|| mesh.indices.size() != mesh.solid_indices.size()
-			+ mesh.water_indices.size())
+	if (mesh.has_occupied_bounds != FT_TRUE || vertex_count == 0U
+		|| (solid_count == 0U && water_count == 0U)
+		|| mesh.indices.size() != solid_count + water_count)
 		return (false);
-	index = 0U;
-	while (index < mesh.solid_indices.size())
-	{
-		if (mesh.solid_indices[index] >= mesh.vertices.size())
+	/* These buffers are immutable during inspection. Read each span once
+	 * instead of entering the Libft vector accessors for every index. */
+	const auto *solid = solid_count ? mesh.solid_indices.begin() : nullptr;
+	const auto *water = water_count ? mesh.water_indices.begin() : nullptr;
+	for (ft_size_t index = 0U; index < solid_count; ++index)
+		if (solid[index] >= vertex_count)
 			return (false);
-		index += 1U;
-	}
-	index = 0U;
-	while (index < mesh.water_indices.size())
-	{
-		if (mesh.water_indices[index] >= mesh.vertices.size())
+	for (ft_size_t index = 0U; index < water_count; ++index)
+		if (water[index] >= vertex_count)
 			return (false);
-		index += 1U;
-	}
 	return (true);
 }
 

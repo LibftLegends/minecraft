@@ -47,7 +47,7 @@ void GameSessionDebugInfo::build(RenderDebug &out, const Camera &camera,
 	out.camera_y = camera.y;
 	out.camera_z = camera.z;
 	out.camera_speed = camera.speed;
-	out.boost_speed = camera.speed * 20.0;
+	out.boost_speed = camera.speed * Camera::FLY_MULTIPLIER;
 	out.ram_mb = SystemMemoryInfo::resident_set_mb();
 	out.vram_approx_mb = renderer.get_gpu_renderer() ? renderer.get_gpu_renderer()->gpu_mb_approx() : 0U;
 	std::strncpy(out.seed, seed, sizeof(out.seed) - 1);

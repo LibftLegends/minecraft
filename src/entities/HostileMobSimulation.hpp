@@ -46,6 +46,9 @@ class HostileMobSimulation
 	double clock_seconds() const noexcept;
 	uint32_t spawned_count() const noexcept;
 
+	static bool intersect_body(const EntityState &state,
+		const Camera &camera, double dx, double dy, double dz,
+		double &distance) noexcept;
 	static bool is_hostile_kind(uint32_t type) noexcept;
 	/* True when a mob of this kind can stand with its feet at (x, y, z). */
 	static bool can_stand_at(const World &world, uint32_t type, double x,

@@ -340,8 +340,8 @@ namespace
 	static std::size_t reference_light_index(int32_t x, int32_t y,
 		int32_t z) noexcept
 	{
-		static const int32_t halo = 1;
-		static const int32_t edge = 18;
+		constexpr int32_t halo = WorldGenerationPipeline::LIGHT_SNAPSHOT_HALO;
+		constexpr int32_t edge = GAME_VOXEL_CHUNK_WIDTH + 2 * halo;
 
 		return ((static_cast<std::size_t>(z + halo)
 			* static_cast<std::size_t>(GAME_VOXEL_CHUNK_HEIGHT)
@@ -371,14 +371,15 @@ namespace
 		const WorldGenerationPipeline::WorldChunkSnapshot &snapshot,
 		std::vector<uint8_t> &packed) noexcept
 	{
-		static const int32_t region_min = -1;
-		static const int32_t region_max = 17;
+		constexpr int32_t region_min = -WorldGenerationPipeline::LIGHT_SNAPSHOT_HALO;
+		constexpr int32_t region_max = GAME_VOXEL_CHUNK_WIDTH - region_min;
+		constexpr std::size_t edge = region_max - region_min;
 		static const int8_t delta_x[6] = {1, -1, 0, 0, 0, 0};
 		static const int8_t delta_y[6] = {0, 0, 1, -1, 0, 0};
 		static const int8_t delta_z[6] = {0, 0, 0, 0, 1, -1};
-		const std::size_t grid_size = static_cast<std::size_t>(18U)
+		const std::size_t grid_size = edge
 			* static_cast<std::size_t>(GAME_VOXEL_CHUNK_HEIGHT)
-			* static_cast<std::size_t>(18U);
+			* edge;
 		std::vector<uint8_t> sky;
 		std::vector<uint8_t> block;
 		std::vector<uint8_t> sky_queued;
@@ -757,6 +758,16 @@ namespace
 					const uint8_t actual_value = chunk->light.get(local_x,
 						local_y, local_z);
 
+					if (chunk->read_state == nullptr || chunk->read_state->light == nullptr
+						|| chunk->read_state->light->size() != WorldChunkReadState::LIGHT_SAMPLE_COUNT
+						|| (*chunk->read_state->light)[WorldChunkReadState::light_offset(
+							local_x, local_y, local_z)] != actual_value)
+					{
+						std::fprintf(stderr, "lighting-harness: stale published light "
+							"chunk=(%d,%d) local=(%d,%d,%d)\n", chunk_x, chunk_z,
+							local_x, local_y, local_z);
+						return (FT_ERR_INVALID_STATE);
+					}
 					if (expected_value != actual_value)
 					{
 						uint32_t snapshot_block_id = GAME_VOXEL_AIR_BLOCK;
@@ -1764,7 +1775,11 @@ namespace
 				}
 				index += 1U;
 			}
-			if (mesh_marked[0] && mesh_marked[1])
+			/* The second publication may invalidate the first one again.
+			 * Compare the pair only when both are current in the same frame. */
+			if (mesh_marked[0] && mesh_marked[1]
+				&& chunk_is_ready_for_oracle(world.find_chunk(0, 0))
+				&& chunk_is_ready_for_oracle(world.find_chunk(1, 0)))
 			{
 				error_code = compare_light_to_oracle(world, 0, 0,
 					"simultaneous-opposite-border-west");
@@ -1778,7 +1793,9 @@ namespace
 			frame += 1U;
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
-		if (!mesh_marked[0] || !mesh_marked[1])
+		if (!mesh_marked[0] || !mesh_marked[1]
+			|| !chunk_is_ready_for_oracle(world.find_chunk(0, 0))
+			|| !chunk_is_ready_for_oracle(world.find_chunk(1, 0)))
 		{
 			for (int32_t chunk_x = 0; chunk_x < 2; ++chunk_x)
 			{
@@ -2178,9 +2195,11 @@ int32_t LightingObservationHarness::mesh_light_summary(const World &world,
 	if (chunk == nullptr || minimum == nullptr || maximum == nullptr
 		|| nonzero == nullptr || faces == nullptr)
 		return (FT_ERR_INVALID_ARGUMENT);
-	while (index < chunk->mesh.vertices.size())
+	const auto count = chunk->mesh.vertices.size();
+	const auto *vertices = count ? chunk->mesh.vertices.begin() : nullptr;
+	while (index < count)
 	{
-		const uint8_t value = chunk->mesh.vertices[index].packed_light;
+		const uint8_t value = vertices[index].packed_light;
 
 		if (value < minimum_value)
 			minimum_value = value;
@@ -2188,7 +2207,7 @@ int32_t LightingObservationHarness::mesh_light_summary(const World &world,
 			maximum_value = value;
 		if (value != 0U)
 			nonzero_value += 1U;
-		if (chunk->mesh.vertices[index].face != 255U)
+		if (vertices[index].face != 255U)
 			face_value += 1U;
 		index += 1U;
 	}
@@ -2214,11 +2233,12 @@ bool LightingObservationHarness::is_current_geometry_preview(
 {
 	return (previous.light_buffer_valid && current.interactive_mesh
 		&& current.mesh_voxel_revision == current.voxel_revision
-		&& current.mesh_dirty && current.remesh_pending
-		&& current.pending_mesh_request_voxel_revision == current.voxel_revision
-		&& current.pending_mesh_request_content_version == current.content_version
-		&& current.pending_mesh_request_light_input_version
-			== current.light_input_version
+		&& current.mesh_dirty
+		&& (current.remesh_pending
+			? current.pending_mesh_request_voxel_revision == current.voxel_revision
+				&& current.pending_mesh_request_content_version == current.content_version
+				&& current.pending_mesh_request_light_input_version == current.light_input_version
+			: current.queued_interactive_relight)
 		&& current.light_version == previous.light_version
 		&& current.computed_light_input_version
 			== previous.computed_light_input_version);
@@ -2293,6 +2313,24 @@ int32_t LightingObservationHarness::observe(const World &world,
 	observation.light_current = chunk->light_is_current();
 	observation.mesh_dirty = chunk->mesh_dirty;
 	observation.remesh_pending = chunk->pending_mesh_request_id != 0U;
+	/* A border preview releases its worker slot while waiting for the
+	 * neighbouring light. Require a matching queued follow-up in that gap. */
+	observation.queued_interactive_relight = false;
+	if (chunk->mesh_dirty && !observation.remesh_pending)
+	{
+		for (const auto &entry : world.chunk_streamer.priority_remeshes_)
+		{
+			if (entry.interactive && !entry.geometry_only
+				&& entry.chunk_x == chunk_x && entry.chunk_z == chunk_z
+				&& entry.voxel_revision == chunk->voxel_revision
+				&& entry.content_version == chunk->content_version
+				&& entry.light_input_version == chunk->light_input_version)
+			{
+				observation.queued_interactive_relight = true;
+				break ;
+			}
+		}
+	}
 	observation.interactive_mesh =
 		chunk->last_mesh_publication_interactive != FT_FALSE;
 	diagnostics = world.stream_diagnostics();

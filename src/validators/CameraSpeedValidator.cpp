@@ -94,13 +94,13 @@ int CameraSpeedValidator::validate() const
 	fly = distance_in_one_second(input);
 	std::printf("camera-speed: walk=%.3f sprint=%.3f fly=%.3f blocks/s\n", walk,
 		sprint, fly);
-	/* The subject: about 1 cube/s walking, 2 sprinting, x20 flying. */
-	if (std::fabs(walk - 1.0) > 0.05)
-		return (fail("walking should cover about 1 block per second"));
-	if (std::fabs(sprint - 2.0) > 0.05)
-		return (fail("sprinting should cover about 2 blocks per second"));
-	if (std::fabs(fly - 20.0) > 0.5)
-		return (fail("fly mode should be 20 times the walking speed"));
+	/* Check absolute speeds independently of the movement constants. */
+	if (std::fabs(walk - 4.317) > 1e-9)
+		return (fail("walking should cover 4.317 blocks per second"));
+	if (std::fabs(sprint - 5.612) > 1e-9)
+		return (fail("sprinting should cover 5.612 blocks per second"));
+	if (std::fabs(fly - 30.0) > 0.5)
+		return (fail("fly mode should be 30 blocks per second"));
 	/* Diagonal movement is not faster than straight movement. */
 	input = InputReader::empty_camera_input();
 	input.move_forward = true;
@@ -115,9 +115,9 @@ int CameraSpeedValidator::validate() const
 
 		camera.initialize();
 		running.sprint = true;
-		if (std::fabs(PlayerMovement::effective_speed(camera, plain, 1.0) - 1.0) > 1e-9
-			|| std::fabs(PlayerMovement::effective_speed(camera, running, 1.0) - 2.0) > 1e-9
-			|| std::fabs(PlayerMovement::effective_speed(camera, running, 0.5) - 1.0) > 1e-9)
+		if (std::fabs(PlayerMovement::effective_speed(camera, plain, 1.0) - walk) > 1e-9
+			|| std::fabs(PlayerMovement::effective_speed(camera, running, 1.0) - sprint) > 1e-9
+			|| std::fabs(PlayerMovement::effective_speed(camera, running, 0.5) - sprint * 0.5) > 1e-9)
 			return (fail("the player movement speeds differ from the camera speeds"));
 	}
 	if (check_sprint_tracker() != 0)

@@ -113,7 +113,7 @@ namespace
 		run(&camera, world, idle, 0.5);
 		if (camera.y > start_y - 2.0)
 			return (fail("the player does not fall after fly mode ends"));
-		/* Level flight is 20 blocks per second. */
+		/* Level flight is 30 blocks per second. */
 		camera = ground;
 		camera.y = ground.y + 30.0;
 		camera.flying = true;
@@ -121,9 +121,9 @@ namespace
 		start_x = camera.x;
 		start_z = camera.z;
 		run(&camera, world, input, 1.0);
-		if (!nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 20.0, 0.6)
+		if (!nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 30.0, 0.6)
 			|| !nearly_equal(camera.y, ground.y + 30.0, 0.01))
-			return (fail("level flight is not 20 blocks per second"));
+			return (fail("level flight is not 30 blocks per second"));
 		/* Strafing ignores the pitch. */
 		camera = ground;
 		camera.y = ground.y + 30.0;
@@ -135,10 +135,10 @@ namespace
 		start_z = camera.z;
 		start_y = camera.y;
 		run(&camera, world, input, 1.0);
-		if (!nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 20.0, 0.6)
+		if (!nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 30.0, 0.6)
 			|| !nearly_equal(camera.y, start_y, 0.01))
 			return (fail("strafing while flying depends on the pitch"));
-		/* Jump climbs straight up at 20 blocks per second. */
+		/* Jump climbs straight up at 30 blocks per second. */
 		camera = ground;
 		camera.y = ground.y + 30.0;
 		camera.flying = true;
@@ -146,8 +146,8 @@ namespace
 		input.jump_held = true;
 		start_y = camera.y;
 		run(&camera, world, input, 1.0);
-		if (!nearly_equal(camera.y - start_y, 20.0, 0.6))
-			return (fail("jump does not climb at 20 blocks per second"));
+		if (!nearly_equal(camera.y - start_y, 30.0, 0.6))
+			return (fail("jump does not climb at 30 blocks per second"));
 		/* Forward follows the view: 45 degrees down trades height for
 		 * distance equally. */
 		camera = ground;
@@ -160,8 +160,8 @@ namespace
 		start_z = camera.z;
 		start_y = camera.y;
 		run(&camera, world, input, 1.0);
-		if (!nearly_equal(start_y - camera.y, 14.14, 0.5)
-			|| !nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 14.14, 0.5))
+		if (!nearly_equal(start_y - camera.y, 21.21, 0.5)
+			|| !nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 21.21, 0.5))
 			return (fail("flying forward does not follow the view direction"));
 		/* Looking up climbs, backing away from the view descends. */
 		camera.pitch = 0.7853981634;
@@ -268,7 +268,7 @@ namespace
 		start_z = camera.z;
 		start_x = camera.x;
 		run(&camera, world, input, 1.0);
-		if (!nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), 0.5, 0.1))
+		if (!nearly_equal(std::hypot(camera.x - start_x, camera.z - start_z), Camera::WALK_SPEED * 0.5, 0.1))
 			return (fail("swimming is not half the walking speed"));
 		/* Dive: looking down while swimming forward goes down. */
 		camera.x = static_cast<double>(centre_x) + 0.5;
@@ -314,8 +314,8 @@ namespace
 		camera.pitch = 0.0;
 		start_z = camera.z;
 		run(&camera, world, input, 1.0);
-		if (camera.z - start_z > 1.1)
-			return (fail("a swimmer outruns a walker on land"));
+		if (!nearly_equal(camera.z - start_z, 2.806, 0.1))
+			return (fail("swimming should halve sprint speed"));
 		return (true);
 	}
 }

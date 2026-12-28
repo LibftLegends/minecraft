@@ -555,9 +555,9 @@ namespace
 		const auto result = WorldChunkGenerationWorker::process_remesh(request);
 		if (result == nullptr || result->error_code != FT_ERR_SUCCESS || result->mesh == nullptr
 			|| result->incremental_light_deltas_complete == FT_FALSE
-			|| result->incremental_light_samples == nullptr)
+			|| result->published_light_samples == nullptr)
 			return (ApplicationError::fail("block-edit isolated surface opening result", 1));
-		const auto &samples = *result->incremental_light_samples;
+		const auto &samples = *result->published_light_samples;
 	const uint8_t opening_light = samples[WorldChunkReadState::light_offset(x, y, z)];
 	const uint8_t neighbour_light = samples[neighbour];
 	if (opening_light != voxel_light_pack(15U, 0U)
@@ -626,9 +626,9 @@ namespace
 
 		const uint8_t opening_light = voxel_light_pack(14U, static_cast<uint8_t>(emission - 1U));
 		if (result == nullptr || result->error_code != FT_ERR_SUCCESS
-			|| result->mesh == nullptr || result->incremental_light_samples == nullptr
-			|| (*result->incremental_light_samples)[opening] != opening_light
-			|| (*result->incremental_light_samples)[below] != voxel_light_pack(13U, static_cast<uint8_t>(emission - 2U)))
+			|| result->mesh == nullptr || result->published_light_samples == nullptr
+			|| (*result->published_light_samples)[opening] != opening_light
+			|| (*result->published_light_samples)[below] != voxel_light_pack(13U, static_cast<uint8_t>(emission - 2U)))
 			return (ApplicationError::fail("block-edit roofed opening light field", 1));
 		for (std::size_t vertex = 0U; vertex < result->mesh->vertices.size(); ++vertex)
 		{
@@ -697,10 +697,10 @@ namespace
 		}
 		if (result == nullptr || result->error_code != FT_ERR_SUCCESS
 			|| result->incremental_light_deltas_complete == FT_FALSE
-			|| result->incremental_light_samples == nullptr)
+			|| result->published_light_samples == nullptr)
 			return (ApplicationError::fail("block-edit emitter frontier solve",
 				result == nullptr ? FT_ERR_TIMEOUT : result->error_code));
-		const auto &samples = *result->incremental_light_samples;
+		const auto &samples = *result->published_light_samples;
 		for (const auto &delta : result->incremental_light_deltas)
 		{
 			if (delta.local_y() != y || delta.local_z() != z)
@@ -766,10 +766,10 @@ namespace
 			result = WorldChunkGenerationWorker::process_remesh(request);
 		if (result == nullptr || result->error_code != FT_ERR_SUCCESS
 			|| result->incremental_light_deltas_complete == FT_FALSE
-			|| result->incremental_light_samples == nullptr)
+			|| result->published_light_samples == nullptr)
 			return (ApplicationError::fail("block-edit emissive roof solve",
 				result == nullptr ? FT_ERR_TIMEOUT : result->error_code));
-		const auto &samples = *result->incremental_light_samples;
+		const auto &samples = *result->published_light_samples;
 		for (const auto &delta : result->incremental_light_deltas)
 		{
 			if (delta.local_x() != x || delta.local_z() != z || delta.local_y() < bottom)
@@ -3519,6 +3519,91 @@ int32_t BlockEditValidator::validate_mining_worker_shutdown()
 	return (FT_ERR_SUCCESS);
 }
 
+int32_t BlockEditValidator::validate_hostile_punches()
+{
+	ApplicationWindow window;
+	VoxelRenderer renderer;
+	auto session = std::make_unique<GameSession>();
+	uint8_t world_id[32] = {'p', 'u', 'n', 'c', 'h'};
+	const auto nonce = static_cast<uint64_t>(
+		std::chrono::system_clock::now().time_since_epoch().count());
+	for (std::size_t index = 0U; index < sizeof(nonce); ++index)
+		world_id[16U + index] = static_cast<uint8_t>(nonce >> (index * 8U));
+	int32_t error = window.initialize(true, 320, 240, false);
+	if (error == FT_ERR_SUCCESS)
+		error = session->start_with_world_id_internal("hostile-punches",
+			world_id, window, renderer);
+	if (error != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("block-edit punch setup", error));
+
+	constexpr int32_t y = GAME_VOXEL_CHUNK_HEIGHT - 16;
+	session->camera_.x = 4.5;
+	session->camera_.y = y + 1.62;
+	session->camera_.z = 4.5;
+	session->camera_.yaw = 0.0;
+	session->camera_.pitch = 0.0;
+	World &world = session->world_;
+	WorldEntityStore &entities = session->world_entities_;
+	EntityState state = {};
+	state.type = static_cast<uint32_t>(EntityState::Kind::ZOMBIE);
+	state.position_x = 4.5;
+	state.position_y = y;
+	state.position_z = 8.5;
+	state.health = 8;
+	state.action_state = static_cast<uint32_t>(EntityState::ActionState::IDLE);
+	uint32_t far_id = 0U;
+	uint32_t near_id = 0U;
+	WorldEntitySnapshot snapshot = {};
+	if (entities.spawn(state, &far_id) != FT_ERR_SUCCESS
+		|| session->try_attack_aimed_entity() != FT_ERR_NOT_FOUND)
+		return (ApplicationError::fail("punch reach", FT_ERR_INVALID_STATE));
+	state.position_z = 7.5;
+	if (entities.spawn(state, &near_id) != FT_ERR_SUCCESS
+		|| world.place_block_at(4, y + 1, 5, VOXEL_GENERATOR_STONE_BLOCK_ID)
+			!= FT_ERR_SUCCESS
+		|| session->try_attack_aimed_entity() != FT_ERR_NOT_FOUND
+		|| world.delete_block_at(4, y + 1, 5) != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("punch obstruction", FT_ERR_INVALID_STATE));
+	error = session->try_attack_aimed_entity();
+	if (error != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("punch head", error));
+	if (session->try_attack_aimed_entity() != FT_ERR_INVALID_OPERATION
+		|| entities.get(near_id, &snapshot) != FT_ERR_SUCCESS
+		|| snapshot.state.health != 4)
+		return (ApplicationError::fail("punch cooldown", FT_ERR_INVALID_STATE));
+	world.current_tick = session->next_melee_attack_tick_;
+	session->camera_.z = 7.0;
+	error = session->try_attack_aimed_entity();
+	if (error != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("punch close", error));
+	if (entities.get(near_id, &snapshot) != FT_ERR_NOT_FOUND
+		|| entities.get(far_id, &snapshot) != FT_ERR_SUCCESS
+		|| snapshot.state.health != 8)
+		return (ApplicationError::fail("punch kill", FT_ERR_INVALID_STATE));
+	world.current_tick = session->next_melee_attack_tick_;
+	session->camera_.z = 4.5;
+	state.position_z = 6.5;
+	state.type = static_cast<uint32_t>(EntityState::Kind::SPIDER);
+	if (entities.spawn(state, &near_id) != FT_ERR_SUCCESS
+		|| session->try_attack_aimed_entity() != FT_ERR_NOT_FOUND)
+		return (ApplicationError::fail("punch above spider", FT_ERR_INVALID_STATE));
+	session->camera_.pitch = -0.5;
+	if (session->try_attack_aimed_entity() != FT_ERR_SUCCESS
+		|| entities.get(near_id, &snapshot) != FT_ERR_SUCCESS
+		|| snapshot.state.health != 4)
+		return (ApplicationError::fail("punch spider", FT_ERR_INVALID_STATE));
+	world.current_tick = session->next_melee_attack_tick_;
+	state.type = static_cast<uint32_t>(EntityState::Kind::COW);
+	state.position_z = 6.0;
+	if (entities.spawn(state, &near_id) != FT_ERR_SUCCESS
+		|| session->try_attack_aimed_entity() != FT_ERR_PERMISSION_DENIED
+		|| entities.get(near_id, &snapshot) != FT_ERR_SUCCESS
+		|| snapshot.state.health != 8)
+		return (ApplicationError::fail("punch passive mob", FT_ERR_INVALID_STATE));
+	std::printf("block-edit: unarmed reach, obstruction, cooldown, kill and mob selection passed\n");
+	return (session->stop());
+}
+
 int32_t BlockEditValidator::validate_occupied_placement()
 {
 	ApplicationWindow window;
@@ -3895,7 +3980,8 @@ int BlockEditValidator::validate() const
 		|| pending_presses != 7U)
 		return (ApplicationError::fail("block-edit primary press limit", 1));
 	std::printf("block-edit: primary press burst preserved across frames\n");
-	if (validate_occupied_placement() != FT_ERR_SUCCESS
+	if (validate_hostile_punches() != FT_ERR_SUCCESS
+		|| validate_occupied_placement() != FT_ERR_SUCCESS
 		|| validate_deferred_mining_checkpoint() != FT_ERR_SUCCESS
 		|| validate_mining_worker_shutdown() != FT_ERR_SUCCESS
 		|| validate_gameplay_mining_frames() != FT_ERR_SUCCESS)

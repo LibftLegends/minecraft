@@ -286,7 +286,7 @@ class WorldGenerationPipeline
 		std::vector<IncrementalLightDelta> incremental_light_deltas;
 		/* A completed nonempty patch updates this worker-owned copy for snapshot
 		 * readers. The gameplay thread applies the same delta to the live field. */
-		std::shared_ptr<const std::vector<uint8_t>> incremental_light_samples;
+		std::shared_ptr<const std::vector<uint8_t>> published_light_samples;
 		/* A changed face may alter propagated light, a visible face sample,
 		 * or both. The captured state identifies the neighbor evaluated by
 		 * the worker so publication can recognize concurrent changes. */

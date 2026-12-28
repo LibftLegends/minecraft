@@ -1782,6 +1782,34 @@ void WorldChunkStreamer::invalidate_boundary_receivers(
 		}
 		if (!relight && !remesh)
 			continue ;
+		/* A small, purely brighter frontier can be propagated directly from
+		 * the received face. Removals and overlapping edits still require
+		 * the authoritative halo so old light cannot feed back across it. */
+		const auto &changes = result.boundary_light_changes[face];
+		if (relight && result.incremental_light && changes.complete
+			&& changes.count != 0U && !target->mesh_dirty
+			&& target->pending_mesh_request_id == 0U && target->light_is_current()
+			&& captured && captured == target->read_state && captured->light_valid
+			&& std::all_of(changes.cells.begin(), changes.cells.begin() + changes.count,
+				[](const auto &cell)
+				{
+					return (voxel_light_sky(cell.after) >= voxel_light_sky(cell.before)
+						&& voxel_light_block(cell.after) >= voxel_light_block(cell.before));
+				}))
+		{
+			this->mark_remesh_dirty(*target, FT_TRUE);
+			for (std::size_t index = 0U; index < changes.count; ++index)
+			{
+				const auto &cell = changes.cells[index];
+				if (!(cell.effect_on(*captured) & WorldGenerationPipeline::BoundaryLightChange::RELIGHT))
+					continue ;
+				this->prioritize_chunk_remesh_from_origin(target->chunk_x, target->chunk_z,
+					result.chunk_x, result.chunk_z, FT_TRUE, FT_FALSE, cell.x, cell.y,
+					cell.z, GAME_VOXEL_AIR_BLOCK, GAME_VOXEL_AIR_BLOCK, cell.before,
+					FT_TRUE, false, true);
+			}
+			continue ;
+		}
 		bool preserve_preview = false;
 		if (relight && has_pending_edit_geometry(*target)
 			&& has_published_light_baseline(*target))

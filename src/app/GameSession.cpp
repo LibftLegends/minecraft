@@ -9764,71 +9764,85 @@ int32_t GameSession::attack_entity_internal(uint64_t actor_id,
 	double direction_z = 0.0;
 	PlayerController::camera_forward(this->camera_, &direction_x,
 		&direction_y, &direction_z);
-	const double offset_x = target_before.state.position_x - this->camera_.x;
-	const double offset_y = target_before.state.position_y + 0.8 - this->camera_.y;
-	const double offset_z = target_before.state.position_z - this->camera_.z;
-	const double target_distance = std::sqrt(offset_x * offset_x
-		+ offset_y * offset_y + offset_z * offset_z);
-	if (!(target_distance > 0.05 && target_distance <= 3.5))
-		return (FT_ERR_PERMISSION_DENIED);
-	const double facing_dot = (offset_x * direction_x + offset_y * direction_y
-		+ offset_z * direction_z) / target_distance;
-	if (facing_dot < 0.573576436351046)
-		return (FT_ERR_PERMISSION_DENIED);
-	if (target_distance > 0.45)
+	const bool hostile = HostileMobSimulation::is_hostile_kind(target_before.state.type);
+	double target_distance = 3.5;
+	if (hostile)
+	{
+		if (!HostileMobSimulation::intersect_body(target_before.state,
+			this->camera_, direction_x, direction_y, direction_z, target_distance))
+			return (FT_ERR_PERMISSION_DENIED);
+	}
+	else
+	{
+		const double offset_x = target_before.state.position_x - this->camera_.x;
+		const double offset_y = target_before.state.position_y + 0.8 - this->camera_.y;
+		const double offset_z = target_before.state.position_z - this->camera_.z;
+		target_distance = std::sqrt(offset_x * offset_x
+			+ offset_y * offset_y + offset_z * offset_z);
+		if (!(target_distance > 0.05 && target_distance <= 3.5))
+			return (FT_ERR_PERMISSION_DENIED);
+		const double facing_dot = (offset_x * direction_x + offset_y * direction_y
+			+ offset_z * direction_z) / target_distance;
+		if (facing_dot < 0.573576436351046)
+			return (FT_ERR_PERMISSION_DENIED);
+		target_distance -= 0.4;
+	}
+	if (target_distance > 0.0)
 	{
 		int32_t block_x = 0;
 		int32_t block_y = 0;
 		int32_t block_z = 0;
 		const int32_t ray_result = this->world_.raycast_solid(this->camera_.x,
 			this->camera_.y, this->camera_.z, direction_x, direction_y,
-			direction_z, target_distance - 0.4, &block_x, &block_y, &block_z);
+			direction_z, target_distance, &block_x, &block_y, &block_z);
 		if (ray_result == FT_ERR_SUCCESS)
 			return (FT_ERR_PERMISSION_DENIED);
 		if (ray_result != FT_ERR_INVALID_ARGUMENT)
 			return (ray_result);
 	}
-	ft_sharedptr<game_item> *weapon =
-		this->player_character_.get_equipped_item(EQUIP_WEAPON);
-	if (weapon == nullptr)
-		return (this->player_character_.get_error());
-	if (!(*weapon))
-	{
-		(void)weapon->destroy();
-		delete weapon;
-		return (FT_ERR_PERMISSION_DENIED);
-	}
-	const int32_t weapon_id = (*weapon)->get_item_id();
-	const uint64_t weapon_instance_id = (*weapon)->get_instance_id();
-	old_modifier_id = (*weapon)->get_modifier1_id();
-	old_modifier_value = (*weapon)->get_modifier1_value();
-	MinecraftEquipmentRule weapon_rule = {};
-	result = this->query_main_hand_equipment_rule_cached(*(*weapon),
-		&weapon_rule);
-	uint32_t current_durability = weapon_rule.durability;
-	if (result == FT_ERR_SUCCESS
-		&& (weapon_rule.slot != MINECRAFT_EQUIPMENT_MAIN_HAND
-			|| weapon_rule.attack_power == 0U
-			|| weapon_rule.attack_power > static_cast<uint32_t>(INT32_MAX)
-			|| weapon_instance_id == 0U))
-		result = FT_ERR_INVALID_OPERATION;
-	if (result == FT_ERR_SUCCESS && old_modifier_id != 0)
-	{
-		if (old_modifier_id != MinecraftItemCatalog::EQUIPMENT_DURABILITY_MODIFIER_ID
-			|| old_modifier_value < 0
-			|| static_cast<uint32_t>(old_modifier_value)
-				> weapon_rule.durability)
-			result = FT_ERR_INVALID_STATE;
-		else
-			current_durability = static_cast<uint32_t>(old_modifier_value);
-	}
-	if (result == FT_ERR_SUCCESS && current_durability == 0U)
-		result = FT_ERR_INVALID_OPERATION;
+	ft_sharedptr<game_item> weapon;
+	result = this->player_character_.read_equipped_item(EQUIP_WEAPON, weapon);
 	if (result != FT_ERR_SUCCESS)
-	{
-		(void)weapon->destroy();
-		delete weapon;
 		return (result);
+	int32_t weapon_id = 0;
+	uint64_t weapon_instance_id = 0U;
+	MinecraftEquipmentRule weapon_rule = {};
+	uint32_t current_durability = 0U;
+	if (!weapon)
+	{
+		if (!hostile)
+			return (FT_ERR_PERMISSION_DENIED);
+		weapon_rule.attack_power = 4U;
+	}
+	else
+	{
+		weapon_id = weapon->get_item_id();
+		weapon_instance_id = weapon->get_instance_id();
+		old_modifier_id = weapon->get_modifier1_id();
+		old_modifier_value = weapon->get_modifier1_value();
+		result = this->query_main_hand_equipment_rule_cached(*weapon,
+			&weapon_rule);
+		current_durability = weapon_rule.durability;
+		if (result == FT_ERR_SUCCESS
+			&& (weapon_rule.slot != MINECRAFT_EQUIPMENT_MAIN_HAND
+				|| weapon_rule.attack_power == 0U
+				|| weapon_rule.attack_power > static_cast<uint32_t>(INT32_MAX)
+				|| weapon_instance_id == 0U))
+			result = FT_ERR_INVALID_OPERATION;
+		if (result == FT_ERR_SUCCESS && old_modifier_id != 0)
+		{
+			if (old_modifier_id != MinecraftItemCatalog::EQUIPMENT_DURABILITY_MODIFIER_ID
+				|| old_modifier_value < 0
+				|| static_cast<uint32_t>(old_modifier_value)
+					> weapon_rule.durability)
+				result = FT_ERR_INVALID_STATE;
+			else
+				current_durability = static_cast<uint32_t>(old_modifier_value);
+		}
+		if (result == FT_ERR_SUCCESS && current_durability == 0U)
+			result = FT_ERR_INVALID_OPERATION;
+		if (result != FT_ERR_SUCCESS)
+			return (result);
 	}
 	if (weapon_rule.attack_power
 		>= static_cast<uint32_t>(target_before.state.health))
@@ -9873,8 +9887,6 @@ int32_t GameSession::attack_entity_internal(uint64_t actor_id,
 	}
 	catch (...)
 	{
-		(void)weapon->destroy();
-		delete weapon;
 		return (FT_ERR_NO_MEMORY);
 	}
 	if (payload.size() != attack_payload_size)
@@ -9921,10 +9933,13 @@ int32_t GameSession::attack_entity_internal(uint64_t actor_id,
 			target_after.revision);
 	if (result == FT_ERR_SUCCESS)
 	{
-		(*weapon)->set_modifier1_id(
-			MinecraftItemCatalog::EQUIPMENT_DURABILITY_MODIFIER_ID);
-		(*weapon)->set_modifier1_value(current_durability > 1U
-			? static_cast<int32_t>(current_durability - 1U) : 0);
+		if (weapon)
+		{
+			weapon->set_modifier1_id(
+				MinecraftItemCatalog::EQUIPMENT_DURABILITY_MODIFIER_ID);
+			weapon->set_modifier1_value(current_durability > 1U
+				? static_cast<int32_t>(current_durability - 1U) : 0);
+		}
 		result = this->transaction_journal_.mark_committed(attack_scope,
 			request_id);
 	}
@@ -9954,8 +9969,11 @@ int32_t GameSession::attack_entity_internal(uint64_t actor_id,
 				&& entity_rollback != FT_ERR_SUCCESS)
 				rollback_result = entity_rollback;
 		}
-		(*weapon)->set_modifier1_id(old_modifier_id);
-		(*weapon)->set_modifier1_value(old_modifier_value);
+		if (weapon)
+		{
+			weapon->set_modifier1_id(old_modifier_id);
+			weapon->set_modifier1_value(old_modifier_value);
+		}
 		const int32_t journal_rollback = this->transaction_journal_.deserialize(
 			journal_before.data(), journal_before.size());
 		if (rollback_result == FT_ERR_SUCCESS
@@ -9981,8 +9999,6 @@ int32_t GameSession::attack_entity_internal(uint64_t actor_id,
 		action_result.replayed = false;
 		*result_out = action_result;
 	}
-	(void)weapon->destroy();
-	delete weapon;
 	(void)sequence;
 	(void)replayed;
 	return (result);
@@ -9998,7 +10014,7 @@ int32_t GameSession::try_attack_aimed_entity() noexcept
 	double direction_z = 0.0;
 	double nearest_projection = 3.5;
 	int32_t result = this->world_entities_.query_radius(this->camera_.x,
-		this->camera_.y, this->camera_.z, 3.5, 128U, nearby_entities);
+		this->camera_.y, this->camera_.z, 5.5, 128U, nearby_entities);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
 	PlayerController::camera_forward(this->camera_, &direction_x,
@@ -10013,6 +10029,13 @@ int32_t GameSession::try_attack_aimed_entity() noexcept
 			|| candidate.state.action_state
 				== static_cast<uint32_t>(EntityState::ActionState::DEAD))
 			continue ;
+		if (HostileMobSimulation::is_hostile_kind(candidate.state.type))
+		{
+			if (HostileMobSimulation::intersect_body(candidate.state,
+				this->camera_, direction_x, direction_y, direction_z, nearest_projection))
+				target = &candidate;
+			continue ;
+		}
 		const double offset_x = candidate.state.position_x - this->camera_.x;
 		const double offset_y = candidate.state.position_y + 0.8 - this->camera_.y;
 		const double offset_z = candidate.state.position_z - this->camera_.z;
@@ -10033,14 +10056,16 @@ int32_t GameSession::try_attack_aimed_entity() noexcept
 	}
 	if (target == nullptr)
 		return (FT_ERR_NOT_FOUND);
-	if (nearest_projection > 0.4)
+	if (!HostileMobSimulation::is_hostile_kind(target->state.type))
+		nearest_projection -= 0.4;
+	if (nearest_projection > 0.0)
 	{
 		int32_t block_x = 0;
 		int32_t block_y = 0;
 		int32_t block_z = 0;
 		const int32_t ray_result = this->world_.raycast_solid(this->camera_.x,
 			this->camera_.y, this->camera_.z, direction_x, direction_y,
-			direction_z, nearest_projection - 0.4, &block_x, &block_y, &block_z);
+			direction_z, nearest_projection, &block_x, &block_y, &block_z);
 		if (ray_result == FT_ERR_SUCCESS)
 			return (FT_ERR_NOT_FOUND);
 		if (ray_result != FT_ERR_INVALID_ARGUMENT)
@@ -13371,7 +13396,7 @@ void GameSession::build_render_debug(VoxelRenderer &renderer)
     render_debug_.camera_y = camera_.y;
     render_debug_.camera_z = camera_.z;
     render_debug_.camera_speed = camera_.speed;
-    render_debug_.boost_speed = camera_.speed * 20.0;
+    render_debug_.boost_speed = camera_.speed * Camera::FLY_MULTIPLIER;
     if (render_debug_frame_ == 1U || render_debug_frame_ % 30U == 0U)
     {
         cached_ram_mb_ = SystemMemoryInfo::resident_set_mb();

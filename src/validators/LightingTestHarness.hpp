@@ -35,6 +35,7 @@ struct LightingFrameObservation
 	bool mesh_dirty;
 	bool remesh_pending;
 	bool interactive_mesh;
+	bool queued_interactive_relight;
 	uint8_t minimum_vertex_light;
 	uint8_t maximum_vertex_light;
 	uint32_t nonzero_light_vertices;

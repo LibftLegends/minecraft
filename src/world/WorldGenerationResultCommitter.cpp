@@ -365,15 +365,26 @@ int32_t WorldGenerationResultCommitter::commit_remesh_result(World &world,
 			result.incremental_light_deltas, prepared_incremental_sections,
 			prepared_incremental_sections_valid);
 		if (error_code == FT_ERR_SUCCESS
-			&& (result.incremental_light_samples != nullptr
+			&& (result.published_light_samples != nullptr
 				|| result.incremental_light_deltas.empty()))
 		{
 			error_code = chunk->prepare_read_state_after_light_patch(
-				result.incremental_light_samples, prepared_read_state);
+				result.published_light_samples, prepared_read_state);
 			if (error_code == FT_ERR_NOT_FOUND)
 				error_code = FT_ERR_SUCCESS;
 		}
 		if (error_code != FT_ERR_SUCCESS)
+		{
+			chunk->clear_pending_remesh_request();
+			chunk->mesh_dirty = true;
+			return (error_code);
+		}
+	}
+	else if (!geometry_only && !geometry_final && result.published_light_samples)
+	{
+		error_code = chunk->prepare_read_state_after_light_patch(
+			result.published_light_samples, prepared_read_state);
+		if (error_code != FT_ERR_SUCCESS && error_code != FT_ERR_NOT_FOUND)
 		{
 			chunk->clear_pending_remesh_request();
 			chunk->mesh_dirty = true;
@@ -557,7 +568,8 @@ int32_t WorldGenerationResultCommitter::commit_remesh_result(World &world,
 		{
 			const int32_t scope_error = RuntimeAnalytics::begin_scope(
 				RuntimeAnalyticsScope::CHUNK_READ_STATE_PUBLISH);
-			chunk->commit_prepared_read_state(prepared_read_state, result.changed_light_faces);
+			chunk->commit_prepared_read_state(prepared_read_state,
+				result.incremental_light ? result.changed_light_faces : 0x0FU);
 			if (scope_error == FT_ERR_SUCCESS)
 				(void)RuntimeAnalytics::end_scope();
 		}
@@ -796,6 +808,15 @@ int32_t WorldGenerationResultCommitter::create_chunk_from_stream_result(WorldChu
 			- phase_start).count());
 	phase_start = std::chrono::steady_clock::now();
 	#endif
+	/* Generation solves only local light. The last arrival may never get
+	 * another notification, so its first queued mesh must include existing
+	 * neighbours. Keep the local mesh drawable while the worker refines it. */
+	if (slot->light_is_current()
+		&& (world.find_chunk(result.chunk_x - 1, result.chunk_z) != nullptr
+			|| world.find_chunk(result.chunk_x + 1, result.chunk_z) != nullptr
+			|| world.find_chunk(result.chunk_x, result.chunk_z - 1) != nullptr
+			|| world.find_chunk(result.chunk_x, result.chunk_z + 1) != nullptr))
+		streamer.mark_remesh_dirty(*slot, FT_TRUE);
 	streamer.mark_neighbor_remeshes(result.chunk_x, result.chunk_z, false, true);
 	error_code = FT_ERR_SUCCESS;
 	#if defined(LIBFT_ENABLE_ANALYTICS)
