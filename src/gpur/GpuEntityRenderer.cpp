@@ -84,7 +84,7 @@ void GpuEntityRenderer::destroy()
 }
 
 void GpuEntityRenderer::render(const Camera &camera, const World &world,
-	const float *mvp, const FogParameters &fog)
+	const float *mvp, const FogParameters &fog, const WorldItemRenderQuery *drops)
 {
 	const WorldEntityStore *store = world.entity_store();
 	std::vector<WorldEntitySnapshot> snapshots;
@@ -92,12 +92,18 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 		std::chrono::steady_clock::now().time_since_epoch()).count();
 	std::size_t bytes;
 
-	if (store == nullptr || _vao == 0)
-		return ;
-	if (store->query_radius(camera.x, camera.y, camera.z, RENDER_RADIUS,
-			MAXIMUM_VISIBLE_ENTITIES, snapshots) != FT_ERR_SUCCESS)
+	if (_vao == 0)
 		return ;
 	_vertices.clear();
+	if (drops != nullptr)
+	{
+		for (std::size_t index = 0; index < drops->count; ++index)
+			EntityModel::build_block_drop(_vertices, drops->positions[index],
+				camera.x, camera.y, camera.z, time_seconds);
+	}
+	if (store != nullptr && store->query_radius(camera.x, camera.y, camera.z,
+			RENDER_RADIUS, MAXIMUM_VISIBLE_ENTITIES, snapshots) != FT_ERR_SUCCESS)
+		snapshots.clear();
 	for (std::size_t index = 0; index < snapshots.size(); ++index)
 	{
 		const EntityState &state = snapshots[index].state;

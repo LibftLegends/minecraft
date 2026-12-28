@@ -140,6 +140,25 @@ namespace
 		if (result != FT_ERR_SUCCESS || render_query.count != 2U
 			|| render_query.revision == 0U)
 			return (ApplicationError::fail("block-edit fixed render query", 1));
+		std::vector<EntityModelVertex> drops;
+		for (std::size_t index = 0; index < render_query.count; ++index)
+			EntityModel::build_block_drop(drops, render_query.positions[index],
+				0.0, 1.0, -3.0, 0.0);
+		if (drops.size() != 72U)
+			return (ApplicationError::fail("block-edit two dropped cubes", 1));
+		for (const EntityModelVertex &vertex : drops)
+		{
+			if (!(vertex.position[0] >= -0.28f && vertex.position[0] <= 0.78f
+					&& std::abs(vertex.position[1]) <= 0.26f
+					&& std::abs(vertex.position[2] - 3.0f) <= 0.28f
+					&& vertex.color[0] > 0.0f && vertex.color[0] <= 1.0f))
+				return (ApplicationError::fail("block-edit drop geometry", 1));
+		}
+		WorldItemRenderPosition tool = render_query.positions[0];
+		tool.item_id = MinecraftItemCatalog::WOOD_HOE_ITEM_ID;
+		EntityModel::build_block_drop(drops, tool, 0.0, 1.0, -3.0, 1.0);
+		if (drops.size() != 72U)
+			return (ApplicationError::fail("block-edit tool is not a block", 1));
 		result = items.refresh_render_positions(0.25, 1.0, 0.0, render_query);
 		if (result != FT_ERR_SUCCESS || std::abs(render_query.x) > 1.0e-9)
 			return (ApplicationError::fail("block-edit fixed render query reuse", 1));
@@ -3500,6 +3519,93 @@ int32_t BlockEditValidator::validate_mining_worker_shutdown()
 	return (FT_ERR_SUCCESS);
 }
 
+int32_t BlockEditValidator::validate_occupied_placement()
+{
+	ApplicationWindow window;
+	VoxelRenderer renderer;
+	auto session = std::make_unique<GameSession>();
+	const FixedRenderStrategy strategy;
+	uint8_t world_id[32] = {'p', 'l', 'a', 'c', 'e'};
+	const auto nonce = static_cast<uint64_t>(
+		std::chrono::system_clock::now().time_since_epoch().count());
+	for (std::size_t index = 0U; index < sizeof(nonce); ++index)
+		world_id[16U + index] = static_cast<uint8_t>(nonce >> (index * 8U));
+	int32_t error = window.initialize(true, 320, 240, false);
+	if (error == FT_ERR_SUCCESS)
+		error = session->start_with_world_id_internal("occupied-placement",
+			world_id, window, renderer);
+	if (error != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("block-edit placement setup", error));
+
+	constexpr int32_t support_y = GAME_VOXEL_CHUNK_HEIGHT - 16;
+	constexpr uint32_t dirt = VOXEL_GENERATOR_DIRT_BLOCK_ID;
+	World &world = session->world_;
+	game_inventory &inventory = session->player_character_.get_inventory();
+	MinecraftBlockItemRule rule = {};
+	ft_sharedptr<game_item> stack;
+	error = world.place_block_at(4, support_y, 4, VOXEL_GENERATOR_STONE_BLOCK_ID);
+	if (error == FT_ERR_SUCCESS)
+		error = session->item_catalog_.resolve_block_item_rule(dirt, &rule);
+	if (error == FT_ERR_SUCCESS)
+		error = session->item_catalog_.create_item(rule.item_id, 2, &stack);
+	if (error == FT_ERR_SUCCESS)
+		error = inventory.add_item(stack);
+	const int32_t initial_count = inventory.count_item(rule.item_id);
+	session->selected_block_id_ = dirt;
+	session->camera_.x = 4.5;
+	session->camera_.y = support_y + 6.0;
+	session->camera_.z = 4.5;
+	session->camera_.pitch = -std::acos(0.0);
+	session->camera_.vertical_velocity = 0.0;
+	session->sync_player_character_location();
+	if (error == FT_ERR_SUCCESS)
+		error = session->update_revision_occupancy();
+	World::RevisionProtectionInfo protection = {};
+	if (error == FT_ERR_SUCCESS)
+		error = world.get_revision_protection_info(0, 0, &protection);
+	if (error == FT_ERR_SUCCESS && (!protection.occupied_player_exclusion
+			|| !protection.generation_protected || protection.loom_safe_zone
+			|| protection.manually_protected))
+		error = FT_ERR_INVALID_STATE;
+
+	// An explicit building ban must still reject the same target without spending dirt.
+	uint32_t actual = GAME_VOXEL_AIR_BLOCK;
+	if (error == FT_ERR_SUCCESS)
+		error = world.set_chunk_protected(0, 0, true);
+	if (error == FT_ERR_SUCCESS && (session->try_place_selected_inventory_block()
+			!= FT_ERR_PERMISSION_DENIED || inventory.count_item(rule.item_id) != initial_count
+			|| !world.block_id_at(4, support_y + 1, 4, &actual)
+			|| actual != GAME_VOXEL_AIR_BLOCK))
+		error = FT_ERR_INVALID_STATE;
+	if (error == FT_ERR_SUCCESS)
+		error = world.set_chunk_protected(0, 0, false);
+	for (int32_t height = 1; height <= 2 && error == FT_ERR_SUCCESS; ++height)
+	{
+		session->pending_secondary_press_ = true;
+		for (int32_t frame = 0; frame < 60 && session->pending_secondary_press_; ++frame)
+		{
+			if (session->update(1.0 / 60.0, strategy, window) != GameSession::Action::CONTINUE)
+			{
+				error = FT_ERR_INVALID_STATE;
+				break ;
+			}
+		}
+		if (error == FT_ERR_SUCCESS && (session->pending_secondary_press_
+				|| !world.block_id_at(4, support_y + height, 4, &actual)
+				|| actual != dirt || inventory.count_item(rule.item_id) != initial_count - height
+				|| !world.is_chunk_protected(0, 0)))
+			error = FT_ERR_INVALID_STATE;
+	}
+	const int32_t cleanup = session->stop();
+	if (error == FT_ERR_SUCCESS)
+		error = cleanup;
+	if (error != FT_ERR_SUCCESS)
+		return (ApplicationError::fail("block-edit occupied placement", error));
+	std::printf("block-edit: two right-click placements consumed two blocks, "
+		"manual and regeneration protection preserved\n");
+	return (FT_ERR_SUCCESS);
+}
+
 int32_t BlockEditValidator::validate_gameplay_mining_frames()
 {
 	ApplicationWindow window;
@@ -3789,7 +3895,8 @@ int BlockEditValidator::validate() const
 		|| pending_presses != 7U)
 		return (ApplicationError::fail("block-edit primary press limit", 1));
 	std::printf("block-edit: primary press burst preserved across frames\n");
-	if (validate_deferred_mining_checkpoint() != FT_ERR_SUCCESS
+	if (validate_occupied_placement() != FT_ERR_SUCCESS
+		|| validate_deferred_mining_checkpoint() != FT_ERR_SUCCESS
 		|| validate_mining_worker_shutdown() != FT_ERR_SUCCESS
 		|| validate_gameplay_mining_frames() != FT_ERR_SUCCESS)
 		return (1);

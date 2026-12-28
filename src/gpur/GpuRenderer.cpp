@@ -74,11 +74,12 @@ void GpuRenderer::resize(int width, int height)
     glViewport(0, 0, width, height);
 }
 
-void GpuRenderer::render(const Camera &camera, const World &world)
+void GpuRenderer::render(const Camera &camera, const World &world,
+	const WorldItemRenderQuery *drops)
 {
 	if (!_ready)
 		return ;
-	_world.render(camera, world);
+	_world.render(camera, world, drops);
 }
 
 void GpuRenderer::upload_overlay(const uint32_t *pixels, int w, int h)

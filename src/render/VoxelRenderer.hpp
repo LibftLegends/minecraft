@@ -84,6 +84,7 @@ class VoxelRenderer
 		const RenderDebug *debug);
 	void render_gpu_overlay(const RenderDebug *debug, const Camera &camera,
 		const World &world);
+	void refresh_world_items(const Camera &camera, const World &world);
 	std::size_t collect_world_item_markers(int32_t width, int32_t height,
 		const Camera &camera, const World &world,
 		GpuOverlayRenderer::ItemMarker *markers);

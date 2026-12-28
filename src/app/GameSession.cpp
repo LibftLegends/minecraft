@@ -10399,12 +10399,10 @@ int32_t GameSession::place_inventory_block(uint64_t request_id,
 		&protection);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
+	// Occupancy and previous edits prevent terrain regeneration, not building.
+	// Player overlap is checked against the actual target block above.
 	if (this->world_.revision_barrier_blocks_chunk(chunk_x, chunk_z)
-		|| protection.loom_safe_zone || protection.manually_protected
-		|| protection.occupied_player_exclusion
-		|| (protection.generation_protected
-			&& block_id != VOXEL_GENERATOR_WHEAT_CROP_IMMATURE_BLOCK_ID
-			&& block_id != VOXEL_GENERATOR_PAPER_REED_IMMATURE_BLOCK_ID))
+		|| protection.loom_safe_zone || protection.manually_protected)
 		return (FT_ERR_PERMISSION_DENIED);
 	const WorldChunk *chunk = this->world_.find_chunk(chunk_x, chunk_z);
 	if (chunk == nullptr)

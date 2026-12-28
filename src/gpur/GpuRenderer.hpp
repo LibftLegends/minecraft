@@ -18,7 +18,8 @@ class GpuRenderer
 	bool initialize(int width, int height);
 	void destroy();
 	void resize(int width, int height);
-	void render(const Camera &camera, const World &world);
+	void render(const Camera &camera, const World &world,
+		const WorldItemRenderQuery *drops = nullptr);
 	void upload_overlay(const uint32_t *pixels, int w, int h);
 	void upload_overlay_region(const uint32_t *pixels, int w, int h,
 		int x, int y, int region_width, int region_height);

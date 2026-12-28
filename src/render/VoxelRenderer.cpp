@@ -117,13 +117,15 @@ void VoxelRenderer::render_gpu_overlay(const RenderDebug *debug,
 		(void)RuntimeAnalytics::end_scope();
 }
 
-std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
-	int32_t height, const Camera &camera, const World &world,
-	GpuOverlayRenderer::ItemMarker *markers)
+void VoxelRenderer::refresh_world_items(const Camera &camera, const World &world)
 {
 	const WorldItemStore *items = world.item_store();
-	if (width <= 0 || height <= 0 || items == nullptr)
-		return (0U);
+	if (items == nullptr)
+	{
+		this->_marker_store = nullptr;
+		this->_marker_query.count = 0U;
+		return ;
+	}
 	const uint64_t epoch = world.chunk_streamer.world_epoch();
 	if (this->_marker_world != &world || this->_marker_world_epoch != epoch
 		|| this->_marker_store != items)
@@ -152,6 +154,16 @@ std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
 			positions.revision = 0U;
 		}
 	}
+}
+
+std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
+	int32_t height, const Camera &camera, const World &world,
+	GpuOverlayRenderer::ItemMarker *markers)
+{
+	if (width <= 0 || height <= 0)
+		return (0U);
+	const uint64_t frame = this->_marker_frame;
+	auto &positions = this->_marker_query;
 	if (positions.count == 0U)
 	{
 		this->_item_visibility = {};
@@ -205,6 +217,9 @@ std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
 	for (std::size_t index = 0U; index < marker_count; ++index)
 	{
 		const WorldItemRenderPosition &item = positions.positions[index];
+		// The GPU draws block drops in the depth-tested world pass.
+		if (this->gpu.is_ready() && EntityModel::is_block_drop(item.item_id))
+			continue ;
 		const double radius_y = item.y - camera.y;
 		const double radius_x = item.x - camera.x;
 		const double radius_z = item.z - camera.z;
@@ -227,15 +242,19 @@ std::size_t VoxelRenderer::collect_world_item_markers(int32_t width,
 		const int32_t screen_y = static_cast<int32_t>(
 			static_cast<double>(height) * 0.5
 			- up_projection * focal_length / depth);
-		const int32_t radius = std::max(2, std::min(5,
-			static_cast<int32_t>(7.0 / std::sqrt(depth))));
+		const bool block_drop = EntityModel::is_block_drop(item.item_id);
+		const int32_t radius = block_drop
+			? static_cast<int32_t>(std::clamp(0.19 * focal_length / depth, 3.0, 48.0))
+			: std::max(2, std::min(5, static_cast<int32_t>(7.0 / std::sqrt(depth))));
 		if (screen_x + radius < 0 || screen_y + radius < 0
 			|| screen_x - radius >= width || screen_y - radius >= height)
 			continue ;
 		const double distance = std::sqrt(offset_x * offset_x
 			+ offset_y * offset_y + offset_z * offset_z);
 		const uint32_t hash = static_cast<uint32_t>(item.item_id) * 2654435761U;
-		const uint32_t color = RendererColor::rgba(
+		const uint32_t color = block_drop ? RendererColor::block_color(
+			static_cast<uint32_t>(item.item_id - MinecraftItemCatalog::BLOCK_ITEM_ID_BASE),
+			CHUNK_MESH_FACE_UP) : RendererColor::rgba(
 			static_cast<uint8_t>(75U + (hash & 0x9FU)),
 			static_cast<uint8_t>(75U + ((hash >> 8U) & 0x9FU)),
 			static_cast<uint8_t>(75U + ((hash >> 16U) & 0x9FU)));
@@ -334,7 +353,8 @@ void VoxelRenderer::render_world_gpu(const Camera &camera, const World &world,
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU render scope start failed (%d)\n",
 			analytics_error);
-	this->gpu.render(camera, world);
+	this->refresh_world_items(camera, world);
+	this->gpu.render(camera, world, &this->_marker_query);
 	/* Most of the underwater look is the short fog drawn by the world pass; a
 	 * light blue wash on top completes it. */
 	if (GpuWorldRenderer::is_underwater(camera, world))
@@ -530,6 +550,7 @@ void VoxelRenderer::render_world_software(ft_render_framebuffer &framebuffer,
 	this->target.blit_to(framebuffer);
 	if (debug != nullptr)
 	DebugOverlayRenderer::draw_debug_overlay(framebuffer, &local_debug);
+	this->refresh_world_items(camera, world);
 	this->draw_world_item_markers(framebuffer, camera, world);
 	DebugOverlayRenderer::draw_crosshair(framebuffer);
 	analytics_error = RuntimeAnalytics::end_scope();

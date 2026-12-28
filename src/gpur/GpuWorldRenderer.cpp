@@ -731,7 +731,8 @@ static void profile_mark(const char *name)
 	FrameProfiler::mark(name);
 }
 
-void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
+void GpuWorldRenderer::render(const Camera &input_camera, const World &world,
+	const WorldItemRenderQuery *drops)
 {
 	const Camera camera = gpu_debug_view(input_camera);
 	float	mvp[16];
@@ -832,7 +833,7 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world)
 			analytics_error);
 	profile_mark("gpu solid");
 	draw_player_shadow(camera, world, mvp);
-	_entities.render(camera, world, mvp, _fog);
+	_entities.render(camera, world, mvp, _fog, drops);
 	profile_mark("gpu entities");
 	/* The sky goes in last, only where nothing was drawn: it is the most
 	 * expensive full-screen shader and most of the screen is usually covered

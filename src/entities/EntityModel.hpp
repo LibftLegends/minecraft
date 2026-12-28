@@ -19,9 +19,15 @@ struct EntityModelVertex
 	float color[3];
 };
 
+struct WorldItemRenderPosition;
+
 class EntityModel
 {
   public:
+	static bool is_block_drop(int32_t item_id) noexcept;
+	static void build_block_drop(std::vector<EntityModelVertex> &out,
+		const WorldItemRenderPosition &item, double origin_x, double origin_y,
+		double origin_z, double time_seconds);
 	static bool is_modelled(uint32_t type) noexcept;
 	/* Appends the triangles for one entity. `brightness` scales every colour
 	 * (0..1), so mobs standing in a dark cave are dark. */

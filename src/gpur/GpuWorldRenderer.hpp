@@ -35,7 +35,8 @@ class GpuWorldRenderer
 		GLuint crosshair_vbo, const std::string &shader_dir);
 	void destroy();
 	void resize(int width, int height);
-	void render(const Camera &camera, const World &world);
+	void render(const Camera &camera, const World &world,
+		const WorldItemRenderQuery *drops = nullptr);
 	size_t gpu_bytes() const;
 	GpuGeometryBatch::FrameStats frame_stats() const;
 	/* The pose of the arm held in view; call before render(). */

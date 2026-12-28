@@ -1,4 +1,7 @@
 #include "EntityModel.hpp"
+#include "WorldItemStore.hpp"
+#include "../inventory/MinecraftItemCatalog.hpp"
+#include "../frame/RendererColor.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -400,6 +403,40 @@ namespace
 			emit_box(out, transform, right);
 		}
 	}
+}
+
+bool EntityModel::is_block_drop(int32_t item_id) noexcept
+{
+	return (item_id > MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
+		&& static_cast<uint32_t>(item_id - MinecraftItemCatalog::BLOCK_ITEM_ID_BASE)
+			< VOXEL_BUILTIN_BLOCK_COUNT);
+}
+
+void EntityModel::build_block_drop(std::vector<EntityModelVertex> &out,
+	const WorldItemRenderPosition &item, double origin_x, double origin_y,
+	double origin_z, double time_seconds)
+{
+	if (!is_block_drop(item.item_id))
+		return ;
+	const uint32_t block = static_cast<uint32_t>(
+		item.item_id - MinecraftItemCatalog::BLOCK_ITEM_ID_BASE);
+	const uint32_t rgb = RendererColor::block_color(block, CHUNK_MESH_FACE_UP);
+	const Colour colour = {static_cast<float>((rgb >> 16U) & 255U) / 255.0f,
+		static_cast<float>((rgb >> 8U) & 255U) / 255.0f,
+		static_cast<float>(rgb & 255U) / 255.0f};
+	const double phase = static_cast<double>(item.entity_id % 64U) * 0.09817477;
+	const double angle = time_seconds * 1.4 + phase;
+	Transform transform = {};
+
+	transform.yaw_cos = std::cos(angle);
+	transform.yaw_sin = std::sin(angle);
+	transform.tilt_cos = 1.0;
+	transform.scale = 1.0;
+	transform.brightness = 1.0f;
+	transform.base_x = item.x - origin_x;
+	transform.base_y = item.y - origin_y + 0.06 * std::sin(time_seconds * 2.8 + phase);
+	transform.base_z = item.z - origin_z;
+	emit_box(out, transform, make_part(0.0, 0.0, 0.0, 0.19, 0.19, 0.19, colour));
 }
 
 bool EntityModel::is_modelled(uint32_t type) noexcept

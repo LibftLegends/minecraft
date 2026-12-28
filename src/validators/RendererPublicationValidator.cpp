@@ -23,6 +23,66 @@ namespace
 	 * percentile gate responsible for the tighter CPU-side budget. */
 	static const uint64_t RENDERER_EDIT_PUBLICATION_MAX_LATENCY_MS = 500U;
 
+	static bool dropped_block_is_drawn(ApplicationWindow &window,
+		VoxelRenderer &renderer, World &world)
+	{
+		MinecraftItemCatalog catalog;
+		WorldEntityStore entities;
+		WorldSpawnerStore spawners;
+		WorldItemStore items;
+		ft_sharedptr<game_item> stack;
+		Camera camera;
+		uint64_t id = 0U;
+		const int32_t item_id = MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
+			+ static_cast<int32_t>(VOXEL_GENERATOR_DIRT_BLOCK_ID);
+
+		camera.initialize();
+		camera.x = 0.5;
+		camera.y = GAME_VOXEL_CHUNK_HEIGHT + 8.5;
+		camera.z = 0.5;
+		camera.pitch = 0.0;
+		camera.yaw = 0.0;
+		if (catalog.initialize() != FT_ERR_SUCCESS || items.initialize() != FT_ERR_SUCCESS
+			|| catalog.create_item(item_id, 1, &stack) != FT_ERR_SUCCESS
+			|| world.attach_entity_stores(entities, spawners, items, catalog) != FT_ERR_SUCCESS)
+			return (false);
+		const auto sample = [&](uint8_t *pixels)
+		{
+			// Item snapshots refresh every other frame.
+			for (int frame = 0; frame < 2; ++frame)
+				renderer.render_world(window.framebuffer(), camera, world, nullptr);
+			glReadPixels(window.get_gpu_window()->get_width() / 2 - 16,
+				window.get_gpu_window()->get_height() / 2 - 16, 32, 32,
+				GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+		};
+		uint8_t background[32 * 32 * 4] = {};
+		uint8_t drawn[sizeof(background)] = {};
+		uint8_t restored[sizeof(background)] = {};
+		sample(background);
+		int32_t result = items.spawn(stack, camera.x, camera.y, camera.z + 3.0,
+			1U, 0U, 0U, &id);
+		if (result == FT_ERR_SUCCESS)
+		{
+			sample(drawn);
+			result = items.despawn(id, 1U);
+		}
+		sample(restored);
+		world.detach_entity_stores();
+		if (result != FT_ERR_SUCCESS)
+			return (false);
+		int changed = 0;
+		for (std::size_t offset = 0; offset < sizeof(background); offset += 4U)
+		{
+			const int before = background[offset + 2U];
+			const int during = drawn[offset + 2U];
+			const int after = restored[offset + 2U];
+			if (std::abs(before - during) > 24 && std::abs(after - during) > 24)
+				++changed;
+		}
+		std::printf("renderer-publication: dropped block visible on %d pixels\n", changed);
+		return (changed > 121);
+	}
+
 	static bool cached_debug_overlay_is_drawn(ApplicationWindow &window,
 		VoxelRenderer &renderer, const World &world)
 	{
@@ -680,6 +740,12 @@ int RendererPublicationValidator::validate() const
 		world.destroy();
 		(void)window.destroy();
 		return (ApplicationError::fail("renderer-publication GPU", error_code));
+	}
+	if (!dropped_block_is_drawn(window, renderer, world))
+	{
+		world.destroy();
+		(void)window.destroy();
+		return (ApplicationError::fail("renderer-publication dropped block", FT_ERR_INTERNAL));
 	}
 	if (!overlay_region_preserves_surrounding_pixels(window,
 			*renderer.get_gpu_renderer(), world)

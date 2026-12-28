@@ -12,6 +12,7 @@ class BlockEditValidator : public IValidator
   private:
 	static int32_t validate_deferred_mining_checkpoint();
 	static int32_t validate_mining_worker_shutdown();
+	static int32_t validate_occupied_placement();
 	static int32_t validate_gameplay_mining_frames();
 	static size_t mesh_index_count_for_block(const World &world,
 		int32_t block_x, int32_t block_z);
