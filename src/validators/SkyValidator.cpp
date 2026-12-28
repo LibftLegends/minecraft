@@ -86,6 +86,22 @@ namespace
 			if (std::fabs(result[0]) > texel_ndc || std::fabs(result[1]) > texel_ndc
 				|| std::fabs(result[2]) > 1e-6)
 				return (fail("the shadow map is not centred on the camera"));
+			/* Reusing a shadow map after walking or jumping must give a
+			 * stationary point the same texel AND comparison depth. */
+			double centre[3];
+			GpuShadowMap::snapped_centre(centre, 1234567.25, 80.5, -7654321.75, sun);
+			project(matrix_a, 3.0, -2.0, 6.0, result);
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				double shift[3] = {};
+				shift[axis] = 4.25;
+				GpuShadowMap::build_matrix_for_centre(matrix_b, 1234567.25 + shift[0],
+					80.5 + shift[1], -7654321.75 + shift[2], sun, centre);
+				project(matrix_b, 3.0 - shift[0], -2.0 - shift[1], 6.0 - shift[2], other);
+				for (int component = 0; component < 3; ++component)
+					if (std::fabs(result[component] - other[component]) > 1e-6)
+						return (fail("cached shadow projection moves with the camera"));
+			}
 			/* Ground within 60 blocks is covered; 100 blocks sideways is not. */
 			for (int step = 0; step < 16; ++step)
 			{

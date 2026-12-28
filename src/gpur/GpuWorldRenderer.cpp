@@ -165,6 +165,11 @@ void GpuWorldRenderer::upload_atlas_uniforms()
 	glUniform1i(_water_uniforms.scene_depth, 1);
 	glUniform1i(_u_shadow_map_sampler, 2);
 	glUniform4f(_u_shadow_params, 0.0f, 0.0f, 1.0f, 0.0f);
+	_shadow_map_shader.use();
+	glUniform1i(_shadow_map_shader.uniform("u_atlas"), 0);
+	glUniform1i(_shadow_map_shader.uniform("u_atlas_loaded"), _atlas.is_loaded() ? 1 : 0);
+	glUniform1i(_shadow_map_shader.uniform("u_block_table"), 3);
+	_world_shader.use();
 }
 
 bool GpuWorldRenderer::initialize(int width, int height, GLuint sky_vao,
@@ -348,9 +353,10 @@ void GpuWorldRenderer::render_shadow_map(const Camera &camera)
 	{
 		const double now = std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - _clock_start).count();
-		double wanted[2];
+		double wanted[3];
 		double offset_x;
 		double offset_y;
+		double offset_depth;
 		const float *sun = _atmosphere.sun_direction;
 		const double sun_alignment = static_cast<double>(sun[0] * _shadow_sun[0]
 			+ sun[1] * _shadow_sun[1] + sun[2] * _shadow_sun[2]);
@@ -362,11 +368,13 @@ void GpuWorldRenderer::render_shadow_map(const Camera &camera)
 			float probe[16];
 
 			GpuShadowMap::build_matrix_for_centre(probe, camera.x, camera.y,
-				camera.z, sun, _shadow_centre);
+				camera.z, _shadow_sun, _shadow_centre);
 			offset_x = static_cast<double>(probe[12]) * GpuShadowMap::EXTENT;
 			offset_y = static_cast<double>(probe[13]) * GpuShadowMap::EXTENT;
+			offset_depth = static_cast<double>(probe[14]) * GpuShadowMap::DEPTH_RANGE;
 		}
 		if (std::fabs(offset_x) > DRIFT || std::fabs(offset_y) > DRIFT
+			|| std::fabs(offset_depth) > DRIFT
 			|| sun_alignment < 0.9)
 			redraw = true;
 		if (!redraw && (sun_alignment < 0.99999
@@ -377,6 +385,7 @@ void GpuWorldRenderer::render_shadow_map(const Camera &camera)
 		{
 			_shadow_centre[0] = wanted[0];
 			_shadow_centre[1] = wanted[1];
+			_shadow_centre[2] = wanted[2];
 			_shadow_sun[0] = sun[0];
 			_shadow_sun[1] = sun[1];
 			_shadow_sun[2] = sun[2];
@@ -386,6 +395,8 @@ void GpuWorldRenderer::render_shadow_map(const Camera &camera)
 			GpuShadowMap::build_matrix_for_centre(matrix, camera.x, camera.y,
 				camera.z, sun, _shadow_centre);
 			_shadow_map_shader.use();
+			_atlas.bind(0);
+			_atlas.bind_block_table(3);
 			glEnable(GL_POLYGON_OFFSET_FILL);
 			glPolygonOffset(2.0f, 4.0f);
 			_shadow_map.begin();

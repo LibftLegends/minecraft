@@ -57,7 +57,7 @@ static void light_axes(const float sun_direction[3], double right[3],
 	up[2] = forward[0] * right[1] - forward[1] * right[0];
 }
 
-void GpuShadowMap::snapped_centre(double out[2], double camera_x,
+void GpuShadowMap::snapped_centre(double out[3], double camera_x,
 	double camera_y, double camera_z, const float sun_direction[3])
 {
 	double right[3];
@@ -70,11 +70,12 @@ void GpuShadowMap::snapped_centre(double out[2], double camera_x,
 			+ right[2] * camera_z) / texel + 0.5) * texel;
 	out[1] = std::floor((up[0] * camera_x + up[1] * camera_y
 			+ up[2] * camera_z) / texel + 0.5) * texel;
+	out[2] = forward[0] * camera_x + forward[1] * camera_y + forward[2] * camera_z;
 }
 
 void GpuShadowMap::build_matrix_for_centre(float out[16], double camera_x,
 	double camera_y, double camera_z, const float sun_direction[3],
-	const double centre[2])
+	const double centre[3])
 {
 	double right[3];
 	double up[3];
@@ -95,14 +96,15 @@ void GpuShadowMap::build_matrix_for_centre(float out[16], double camera_x,
 			+ right[2] * camera_z - centre[0]) / EXTENT);
 	out[13] = static_cast<float>((up[0] * camera_x + up[1] * camera_y
 			+ up[2] * camera_z - centre[1]) / EXTENT);
-	out[14] = 0.0f;
+	out[14] = static_cast<float>((forward[0] * camera_x + forward[1] * camera_y
+			+ forward[2] * camera_z - centre[2]) / DEPTH_RANGE);
 	out[15] = 1.0f;
 }
 
 void GpuShadowMap::build_matrix(float out[16], double camera_x, double camera_y,
 	double camera_z, const float sun_direction[3])
 {
-	double centre[2];
+	double centre[3];
 
 	snapped_centre(centre, camera_x, camera_y, camera_z, sun_direction);
 	build_matrix_for_centre(out, camera_x, camera_y, camera_z, sun_direction,

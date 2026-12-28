@@ -3664,26 +3664,67 @@ int32_t BlockEditValidator::validate_occupied_placement()
 		error = FT_ERR_INVALID_STATE;
 	if (error == FT_ERR_SUCCESS)
 		error = world.set_chunk_protected(0, 0, false);
+	double slowest_checkpoint_ms = 0.0;
+	uint32_t checkpoint_frames = 0U;
+	session->pending_secondary_press_ = true;
 	for (int32_t height = 1; height <= 2 && error == FT_ERR_SUCCESS; ++height)
 	{
-		session->pending_secondary_press_ = true;
-		for (int32_t frame = 0; frame < 60 && session->pending_secondary_press_; ++frame)
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		while (session->pending_secondary_press_ && std::chrono::steady_clock::now() < deadline)
 		{
+			const auto started = std::chrono::steady_clock::now();
 			if (session->update(1.0 / 60.0, strategy, window) != GameSession::Action::CONTINUE)
 			{
 				error = FT_ERR_INVALID_STATE;
 				break ;
 			}
+			const double elapsed = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - started).count();
+			if (!session->pending_secondary_press_)
+				std::printf("block-edit: placement dispatch %.3f ms\n", elapsed);
+			else
+			{
+				++checkpoint_frames;
+				slowest_checkpoint_ms = std::max(slowest_checkpoint_ms, elapsed);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
 		}
+		/* No live mutation until the worker confirms the prepare. Queue
+		 * the second click while the first is still outstanding. */
 		if (error == FT_ERR_SUCCESS && (session->pending_secondary_press_
+				|| !session->pending_placement_
+				|| session->pending_placement_->y != support_y + height
 				|| !world.block_id_at(4, support_y + height, 4, &actual)
-				|| actual != dirt || inventory.count_item(rule.item_id) != initial_count - height
+				|| actual != GAME_VOXEL_AIR_BLOCK
+				|| inventory.count_item(rule.item_id) != initial_count - height + 1
 				|| !world.is_chunk_protected(0, 0)))
 			error = FT_ERR_INVALID_STATE;
+		if (height == 1)
+			session->pending_secondary_press_ = true;
 	}
+	if (error == FT_ERR_SUCCESS && checkpoint_frames < 2U)
+		error = FT_ERR_INVALID_STATE;
+	std::printf("block-edit: placement checkpoint frames=%u slowest=%.3f ms\n",
+		checkpoint_frames, slowest_checkpoint_ms);
+	/* Turn away and exit during the second prepare. Reopening must keep
+	 * both original targets and charge each stack item exactly once. */
+	session->camera_.pitch = 0.0;
 	const int32_t cleanup = session->stop();
 	if (error == FT_ERR_SUCCESS)
 		error = cleanup;
+	if (error == FT_ERR_SUCCESS)
+		error = session->start_with_world_id_internal("occupied-placement",
+			world_id, window, renderer);
+	if (error == FT_ERR_SUCCESS)
+	{
+		if (session->pending_placement_ || inventory.count_item(rule.item_id) != initial_count - 2
+			|| !world.block_id_at(4, support_y + 1, 4, &actual) || actual != dirt
+			|| !world.block_id_at(4, support_y + 2, 4, &actual) || actual != dirt)
+			error = FT_ERR_INVALID_STATE;
+		const int32_t stopped = session->stop();
+		if (error == FT_ERR_SUCCESS)
+			error = stopped;
+	}
 	if (error != FT_ERR_SUCCESS)
 		return (ApplicationError::fail("block-edit occupied placement", error));
 	std::printf("block-edit: two right-click placements consumed two blocks, "
@@ -3813,7 +3854,7 @@ int32_t BlockEditValidator::validate_gameplay_mining_frames()
 		session->remesh_only_frames_ = 0U;
 		session->pending_primary_presses_ = 2U;
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-		while (error == FT_ERR_SUCCESS && !session->pending_mining_result_checkpoint_)
+		while (error == FT_ERR_SUCCESS && !session->pending_block_result_checkpoint_)
 		{
 			if (std::chrono::steady_clock::now() >= deadline)
 				error = FT_ERR_TIMEOUT;
@@ -3827,7 +3868,7 @@ int32_t BlockEditValidator::validate_gameplay_mining_frames()
 		if (error == FT_ERR_SUCCESS && (session->pending_primary_presses_ != 1U
 			|| session->update(1.0 / 60.0, strategy, window) != GameSession::Action::CONTINUE
 			|| session->pending_mining_prepare_ != first_id + 1U
-			|| session->pending_mining_result_checkpoint_))
+			|| session->pending_block_result_checkpoint_))
 			error = FT_ERR_INVALID_STATE;
 		GameTransactionJournal::Record first = {};
 		GameTransactionJournal::Record second = {};
@@ -3836,7 +3877,7 @@ int32_t BlockEditValidator::validate_gameplay_mining_frames()
 			|| session->transaction_journal_.find(scope, first_id + 1U, &second) != FT_ERR_SUCCESS
 			|| second.state != GameTransactionJournal::PREPARED))
 			error = FT_ERR_INVALID_STATE;
-		while (error == FT_ERR_SUCCESS && !session->pending_mining_result_checkpoint_)
+		while (error == FT_ERR_SUCCESS && !session->pending_block_result_checkpoint_)
 		{
 			if (std::chrono::steady_clock::now() >= deadline)
 				error = FT_ERR_TIMEOUT;
@@ -3851,7 +3892,7 @@ int32_t BlockEditValidator::validate_gameplay_mining_frames()
 		session->remesh_only_frames_ = 0U;
 		if (error == FT_ERR_SUCCESS
 			&& (session->update(1.0 / 60.0, strategy, window) != GameSession::Action::CONTINUE
-				|| session->pending_mining_prepare_ != 0U || session->pending_mining_result_checkpoint_
+				|| session->pending_mining_prepare_ != 0U || session->pending_block_result_checkpoint_
 				|| session->pending_primary_presses_ != 0U))
 			error = FT_ERR_INVALID_STATE;
 		if (error == FT_ERR_SUCCESS)

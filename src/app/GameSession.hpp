@@ -843,7 +843,26 @@ class GameSession
 		uint32_t source_id;
 		uint32_t recipe_id;
 	};
-	int32_t try_place_selected_inventory_block() noexcept;
+	struct PendingPlacement
+	{
+		uint64_t request_id;
+		int32_t x;
+		int32_t y;
+		int32_t z;
+		uint32_t block;
+		uint64_t voxel_revision;
+		game_inventory_snapshot before;
+		game_inventory_snapshot after;
+	};
+	std::unique_ptr<PendingPlacement> pending_placement_;
+	int32_t place_inventory_block_internal(uint64_t request_id,
+		int32_t inventory_slot, int32_t item_id,
+		uint64_t expected_inventory_revision, int32_t world_x, int32_t world_y,
+		int32_t world_z, uint64_t expected_voxel_revision,
+		bool defer_write) noexcept;
+	int32_t complete_placement(const PendingPlacement &placement,
+		WorldTerrainChunkStore::PreparedEdit *terrain) noexcept;
+	int32_t try_place_selected_inventory_block(bool defer_write = false) noexcept;
 	int32_t try_toggle_target_trapdoor() noexcept;
 	int32_t try_till_selected_soil(
 		const game_inventory_snapshot &inventory_snapshot) noexcept;
@@ -887,7 +906,7 @@ class GameSession
 	mutable std::recursive_mutex item_instance_transaction_mutex_;
 	GameSessionSaveWorker save_worker_;
 	uint64_t pending_mining_prepare_ = 0U;
-	bool pending_mining_result_checkpoint_ = false;
+	bool pending_block_result_checkpoint_ = false;
 	uint64_t pending_pickup_prepare_ = 0U;
 	uint64_t pending_pickup_entity_ = 0U;
 	uint64_t full_pickup_inventory_revision_ = 0U;

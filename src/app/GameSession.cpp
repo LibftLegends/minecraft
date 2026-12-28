@@ -4642,7 +4642,7 @@ int32_t GameSession::advance_save_checkpoint(bool wait, bool *pending,
 {
 	std::lock_guard<std::recursive_mutex> session_lock(
 		this->item_instance_transaction_mutex_);
-	if (!wait && defer_mining_result && this->pending_mining_result_checkpoint_)
+	if (!wait && defer_mining_result && this->pending_block_result_checkpoint_)
 	{
 		/* Give a queued mining press one chance to carry the previous result
 		 * in its prepare snapshot. Its earlier PREPARED record remains durable. */
@@ -4652,7 +4652,7 @@ int32_t GameSession::advance_save_checkpoint(bool wait, bool *pending,
 			*freeze_gameplay = false;
 		return (FT_ERR_SUCCESS);
 	}
-	if (std::exchange(this->pending_mining_result_checkpoint_, false))
+	if (std::exchange(this->pending_block_result_checkpoint_, false))
 	{
 		/* The prepare record stays durable while the applied edit gets a frame
 		 * to render. Capture the final state before gameplay mutations resume. */
@@ -4684,6 +4684,37 @@ int32_t GameSession::advance_save_checkpoint(bool wait, bool *pending,
 		 * owns a checkpoint that save would wait on disk on the frame thread.
 		 * The caller can still move the camera and publish edited meshes. */
 		*freeze_gameplay = disk_pending;
+	if (!disk_pending && this->pending_placement_)
+	{
+		const auto placement = std::move(this->pending_placement_);
+		if (result != FT_ERR_SUCCESS)
+		{
+			/* A reserved terrain failure follows a durable prepare. Leave
+			 * that record replayable on restart. */
+			if (terrain == nullptr || !terrain->has_reservation())
+			{
+				const int32_t aborted = this->transaction_journal_.mark_aborted(
+					BLOCK_PLACEMENT_SCOPE, placement->request_id);
+				if (aborted != FT_ERR_SUCCESS)
+					return (aborted);
+			}
+			return (result);
+		}
+		result = this->complete_placement(*placement, terrain.get());
+		if (result != FT_ERR_SUCCESS)
+			return (result);
+		/* A waiting caller is about to capture a synchronous session save.
+		 * Otherwise give the new mesh a frame before the result snapshot. */
+		if (!wait)
+		{
+			this->pending_block_result_checkpoint_ = true;
+			if (pending != nullptr)
+				*pending = true;
+			if (freeze_gameplay != nullptr)
+				*freeze_gameplay = true;
+		}
+		return (FT_ERR_SUCCESS);
+	}
 	if (disk_pending || prepared_request == 0U)
 		return (result);
 	const uint64_t request_id = std::exchange(prepared_request, 0U);
@@ -4779,10 +4810,10 @@ int32_t GameSession::save_mining_checkpoint_callback(void *context,
 		session.world_, session.transaction_journal_, request_id, terrain);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
-	const bool previous_result = std::exchange(session.pending_mining_result_checkpoint_, false);
+	const bool previous_result = std::exchange(session.pending_block_result_checkpoint_, false);
 	const int32_t save_result = session.save_session_snapshot(true, true, std::move(terrain));
 	if (save_result != FT_ERR_SUCCESS)
-		session.pending_mining_result_checkpoint_ = previous_result;
+		session.pending_block_result_checkpoint_ = previous_result;
 	return (save_result);
 }
 
@@ -4797,7 +4828,7 @@ int32_t GameSession::queue_mining_result_checkpoint_callback(void *context) noex
 {
 	if (context == nullptr)
 		return (FT_ERR_INVALID_ARGUMENT);
-	static_cast<GameSession *>(context)->pending_mining_result_checkpoint_ = true;
+	static_cast<GameSession *>(context)->pending_block_result_checkpoint_ = true;
 	return (FT_ERR_SUCCESS);
 }
 
@@ -10295,8 +10326,50 @@ int32_t GameSession::place_inventory_block(uint64_t request_id,
 	uint64_t expected_inventory_revision, int32_t world_x, int32_t world_y,
 	int32_t world_z, uint64_t expected_voxel_revision) noexcept
 {
+	return (this->place_inventory_block_internal(request_id, inventory_slot,
+		item_id, expected_inventory_revision, world_x, world_y, world_z,
+		expected_voxel_revision, false));
+}
+
+int32_t GameSession::complete_placement(const PendingPlacement &placement,
+	WorldTerrainChunkStore::PreparedEdit *terrain) noexcept
+{
+	if (this->pending_placement_ || this->pending_mining_prepare_ != 0U
+		|| this->pending_pickup_prepare_ != 0U)
+		return (FT_ERR_THREAD_BUSY);
+	game_inventory &inventory = this->player_character_.get_inventory();
+	uint64_t revision = 0U;
+	int32_t result = inventory.get_revision(&revision);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	if (revision != placement.before.revision)
+		return (FT_ERR_INVALID_STATE);
+	result = inventory.restore_snapshot(placement.after);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	result = this->world_.replace_block_state_at(placement.x, placement.y,
+		placement.z, GAME_VOXEL_AIR_BLOCK, placement.block,
+		placement.voxel_revision, terrain);
+	if (result != FT_ERR_SUCCESS)
+	{
+		const int32_t rollback = inventory.restore_snapshot(placement.before);
+		return (rollback == FT_ERR_SUCCESS ? result : rollback);
+	}
+	return (this->transaction_journal_.mark_committed(BLOCK_PLACEMENT_SCOPE,
+		placement.request_id));
+}
+
+int32_t GameSession::place_inventory_block_internal(uint64_t request_id,
+	int32_t inventory_slot, int32_t item_id,
+	uint64_t expected_inventory_revision, int32_t world_x, int32_t world_y,
+	int32_t world_z, uint64_t expected_voxel_revision,
+	bool defer_write) noexcept
+{
 	std::lock_guard<std::recursive_mutex> item_transaction_lock(
 		this->item_instance_transaction_mutex_);
+	if (this->pending_placement_ || this->pending_mining_prepare_ != 0U
+		|| this->pending_pickup_prepare_ != 0U)
+		return (FT_ERR_THREAD_BUSY);
 	game_inventory &inventory = this->player_character_.get_inventory();
 	game_inventory_snapshot inventory_before = {};
 	game_inventory_snapshot inventory_after = {};
@@ -10459,7 +10532,22 @@ int32_t GameSession::place_inventory_block(uint64_t request_id,
 		inventory_slot, item_id, expected_inventory_revision, inventory_after);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
-	result = this->transaction_journal_.serialize(journal_before);
+	std::unique_ptr<PendingPlacement> placement;
+	std::unique_ptr<WorldTerrainChunkStore::PreparedEdit> terrain;
+	if (defer_write)
+	{
+		/* Freeze the authorized target before the camera can move. Only
+		 * immutable save data and the staged terrain go to the worker. */
+		placement.reset(new (std::nothrow) PendingPlacement{request_id, world_x,
+			world_y, world_z, block_id, expected_voxel_revision,
+			std::move(inventory_before), std::move(inventory_after)});
+		if (!placement)
+			return (FT_ERR_NO_MEMORY);
+		result = this->world_.capture_block_state_write(world_x, world_y, world_z,
+			GAME_VOXEL_AIR_BLOCK, block_id, expected_voxel_revision, terrain);
+	}
+	else
+		result = this->transaction_journal_.serialize(journal_before);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
 	if (existing_record.state != GameTransactionJournal::PREPARED)
@@ -10470,6 +10558,20 @@ int32_t GameSession::place_inventory_block(uint64_t request_id,
 		(void)journal_sequence;
 		if (result != FT_ERR_SUCCESS)
 			return (result);
+	}
+	if (defer_write)
+	{
+		result = this->save_session_snapshot(true, true, std::move(terrain));
+		if (result == FT_ERR_SUCCESS)
+			this->pending_placement_ = std::move(placement);
+		else if (existing_record.state != GameTransactionJournal::PREPARED)
+		{
+			const int32_t aborted = this->transaction_journal_.mark_aborted(
+				BLOCK_PLACEMENT_SCOPE, request_id);
+			if (aborted != FT_ERR_SUCCESS)
+				return (aborted);
+		}
+		return (result);
 	}
 	result = this->transaction_journal_.serialize(journal_prepared);
 	if (result != FT_ERR_SUCCESS)
@@ -12885,7 +12987,10 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	{
 		int32_t interaction_error = this->try_open_trade();
 		if (interaction_error == FT_ERR_NOT_FOUND)
-			interaction_error = this->try_place_selected_inventory_block();
+		{
+			interaction_error = this->try_place_selected_inventory_block(true);
+			prepare_started = this->pending_placement_ != nullptr;
+		}
 		if (interaction_error != FT_ERR_SUCCESS)
 		{
 	#if defined(DEBUG) || defined(LIBFT_ENABLE_ANALYTICS)
@@ -12901,7 +13006,7 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	if (primary_pressed && !prepare_started)
 	{
 		std::lock_guard<std::recursive_mutex> lock(this->item_instance_transaction_mutex_);
-		if (this->pending_mining_result_checkpoint_)
+		if (this->pending_block_result_checkpoint_)
 		{
 			/* An empty swing or failed prepare leaves the previous break's
 			 * result to be saved on its own before more simulation runs. */
@@ -13054,7 +13159,7 @@ void GameSession::update_camera_movement(double delta_seconds)
 	}
 }
 
-int32_t GameSession::try_place_selected_inventory_block() noexcept
+int32_t GameSession::try_place_selected_inventory_block(bool defer_write) noexcept
 {
 	const int32_t trapdoor_result = this->try_toggle_target_trapdoor();
 	if (trapdoor_result != FT_ERR_NOT_FOUND)
@@ -13121,9 +13226,9 @@ int32_t GameSession::try_place_selected_inventory_block() noexcept
 		BLOCK_PLACEMENT_SCOPE, &request_id);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
-	return (this->place_inventory_block(request_id, item->slot,
+	return (this->place_inventory_block_internal(request_id, item->slot,
 		block_rule.item_id, inventory_snapshot.revision, place_x, place_y,
-		place_z, chunk->voxel_revision));
+		place_z, chunk->voxel_revision, defer_write));
 }
 
 int32_t GameSession::try_toggle_target_trapdoor() noexcept
@@ -14126,8 +14231,9 @@ int32_t GameSession::pickup_nearby_ground_items() noexcept
 		&GameSession::save_pickup_checkpoint_callback, this};
 	int32_t error_code;
 
-	if (this->pending_pickup_prepare_ != 0U || this->pending_mining_prepare_ != 0U
-		|| this->pending_mining_result_checkpoint_)
+	if (this->pending_placement_ || this->pending_pickup_prepare_ != 0U
+		|| this->pending_mining_prepare_ != 0U
+		|| this->pending_block_result_checkpoint_)
 		return (FT_ERR_SUCCESS);
 	error_code = this->world_items_.query_nearby(this->camera_.x,
 		this->camera_.y, this->camera_.z, PICKUP_QUERY_RADIUS,

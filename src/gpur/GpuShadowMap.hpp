@@ -31,16 +31,15 @@ class GpuShadowMap
 	 * (column major). Pure maths, used by the renderer and the validator. */
 	static void build_matrix(float out[16], double camera_x, double camera_y,
 		double camera_z, const float sun_direction[3]);
-	/* The map's own centre, in light space (the sun's right and up axes), for
-	 * a camera: the camera snapped to whole texels. A map rendered around one
-	 * centre can be sampled again later from a camera that moved a little. */
-	static void snapped_centre(double out[2], double camera_x, double camera_y,
+	/* Cache all three light-space coordinates. Snap only the two texture
+	 * axes to texels and retain the original depth for shadow comparisons. */
+	static void snapped_centre(double out[3], double camera_x, double camera_y,
 		double camera_z, const float sun_direction[3]);
 	/* The matrix for a map rendered around `centre` (from snapped_centre),
 	 * seen from a camera that may have moved since. */
 	static void build_matrix_for_centre(float out[16], double camera_x,
 		double camera_y, double camera_z, const float sun_direction[3],
-		const double centre[2]);
+		const double centre[3]);
 	/* World size of one texel. */
 	static double texel_size();
 

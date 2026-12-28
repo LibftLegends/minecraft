@@ -230,14 +230,37 @@ namespace
 				return (fail("the plant quads do not span the block", 0U));
 		}
 		chunk_mesh_destroy(mesh);
-		/* A plant does not hide the face of the block it stands on. */
-		chunk_mesh_initialize(mesh);
-		chunk.write_block(4, 59, 4, VOXEL_GENERATOR_GRASS_BLOCK);
-		chunk_mesh_generate_from_chunk(mesh, chunk);
-		if (vertices_of(mesh, VOXEL_GENERATOR_GRASS_BLOCK) != 24U
-			|| vertices_of(mesh, VOXEL_GENERATOR_SAPLING_OAK_BLOCK) != 16U)
-			return (fail("a plant changed the faces of the block under it", 0U));
-		chunk_mesh_destroy(mesh);
+		/* Every crossed plant must leave the supporting face exposed.
+		 * Sample the light in the plant cell, not inside the ground. */
+		voxel_light_chunk light;
+		if (light.initialize(0U) != FT_ERR_SUCCESS
+			|| light.set(4, 60, 4, voxel_light_pack(15U, 0U)) != FT_ERR_SUCCESS
+			|| chunk.write_block(4, 59, 4, VOXEL_GENERATOR_GRASS_BLOCK) != FT_ERR_SUCCESS)
+			return (fail("could not set up lit grass", 0U));
+		for (uint32_t plant = 1U; plant < VOXEL_BUILTIN_BLOCK_COUNT; ++plant)
+		{
+			if (!voxel_block_is_cross_plant(plant))
+				continue ;
+			if (chunk.write_block(4, 60, 4, plant) != FT_ERR_SUCCESS
+				|| chunk_mesh_initialize(mesh) != FT_ERR_SUCCESS
+				|| chunk_mesh_generate_from_chunk_with_light(mesh, chunk, light) != FT_ERR_SUCCESS)
+				return (fail("could not mesh plant over grass", plant));
+			int lit_top = 0;
+			for (ft_size_t index = 0U; index < mesh.vertices.size(); ++index)
+			{
+				const auto &vertex = mesh.vertices[index];
+				if (vertex.block_id == VOXEL_GENERATOR_GRASS_BLOCK
+					&& vertex.face == CHUNK_MESH_FACE_UP && vertex.coordinate_y == 60U
+					&& voxel_light_sky(vertex.packed_light) == 15U)
+					++lit_top;
+			}
+			const bool valid = lit_top == 4 && vertices_of(mesh, VOXEL_GENERATOR_GRASS_BLOCK) == 24U
+				&& vertices_of(mesh, plant) == 16U;
+			chunk_mesh_destroy(mesh);
+			if (!valid)
+				return (fail("plant obscures or darkens the face below it", plant));
+		}
+		light.destroy();
 		/* Flowing water is water: translucent partition, sides shown. */
 		chunk.write_block(4, 60, 4, VOXEL_GENERATOR_FLOWING_WATER_3_BLOCK);
 		chunk_mesh_initialize(mesh);

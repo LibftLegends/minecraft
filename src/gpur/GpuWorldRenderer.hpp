@@ -61,7 +61,7 @@ class GpuWorldRenderer
 	/* The shadow map is only redrawn when it has to be: the camera left the
 	 * middle of the area it covers, the sun moved, or the world changed. */
 	bool _shadow_valid = false;
-	double _shadow_centre[2] = {0.0, 0.0};
+	double _shadow_centre[3] = {};
 	float _shadow_sun[3] = {0.0f, 1.0f, 0.0f};
 	double _shadow_time = 0.0;
 	uint64_t _shadow_generation = 0U;
