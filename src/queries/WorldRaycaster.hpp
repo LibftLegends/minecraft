@@ -22,7 +22,8 @@ class WorldRaycaster
 		double origin_y, double origin_z, double direction_x,
 		double direction_y, double direction_z, double max_distance,
 		int32_t *hit_x, int32_t *hit_y, int32_t *hit_z, int32_t *place_x,
-		int32_t *place_y, int32_t *place_z, uint32_t *hit_id);
+		int32_t *place_y, int32_t *place_z, uint32_t *hit_id,
+		bool stop_at_fluid_sources = false);
 
   private:
 };

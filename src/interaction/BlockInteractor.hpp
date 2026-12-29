@@ -19,6 +19,8 @@ class game_character;
 class BlockInteractor
 {
   public:
+	/* Minecraft's survival reach for breaking, placing and using blocks. */
+	static constexpr double BLOCK_REACH = 4.5;
 	BlockInteractor();
 	BlockInteractor(const BlockInteractor &other);
 	~BlockInteractor();

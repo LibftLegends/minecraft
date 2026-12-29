@@ -7,6 +7,8 @@
 #include "../../src/inventory/ItemNames.hpp"
 #include "../../src/inventory/MinecraftItemCatalog.hpp"
 #include "../../src/menu/InventoryScene.hpp"
+#include "../../src/crafting/CraftingGrid.hpp"
+#include <map>
 #include "../../src/menu/MenuController.hpp"
 #include "../../src/transactions/GameTransactionJournal.hpp"
 #include "../../src/transactions/WorldEquipmentLoadoutTransaction.hpp"
@@ -388,122 +390,126 @@ namespace
 		return (in);
 	}
 
-	static InventoryScreenModel scene_model()
+	static int check_grid(const Fixture &fixture)
 	{
-		InventoryScreenModel model = {};
-		int index = 0;
+		typedef MinecraftItemCatalog Items;
+		CraftingGrid grid;
+		CraftingGrid::Match match = {};
+		const int32_t log = Items::BLOCK_ITEM_ID_BASE
+			+ static_cast<int32_t>(VOXEL_GENERATOR_OAK_LOG_BLOCK_ID);
+		const int32_t planks = Items::OAK_PLANKS_ITEM_ID;
+		const int32_t stick = Items::STICKS_ITEM_ID;
 
-		model.workbench_nearby = false;
-		model.selected_block_id = VOXEL_GENERATOR_DIRT_BLOCK_ID;
-		model.weight_limit = 100;
-		while (index < 23)
+		if (grid.initialize(fixture.recipes) != FT_ERR_SUCCESS)
+			return (fail("the crafting grid reads the recipes"));
+		for (const std::string &problem : grid.problems())
+			std::fprintf(stderr, "crafting: grid shape: %s\n", problem.c_str());
+		if (!grid.problems().empty())
+			return (fail("every shaped recipe matches its ingredient counts"));
 		{
-			InventoryScreenItem item = {};
-
-			item.slot = index;
-			item.item_id = MinecraftItemCatalog::STICKS_ITEM_ID;
-			item.quantity = 3;
-			model.items.push_back(item);
-			++index;
+			/* A log anywhere in the grid makes 4 planks. */
+			const int32_t cells[9] = {0, 0, 0, 0, log, 0, 0, 0, 0};
+			if (!grid.match(cells, 2, &match) || match.output_item_id != planks
+				|| match.output_quantity != 4)
+				return (fail("one log makes 4 planks"));
 		}
-		model.items[0].item_id = MinecraftItemCatalog::BOW_ITEM_ID;
-		model.items[0].equipment_slot = MINECRAFT_EQUIPMENT_MAIN_HAND;
-		model.items[1].item_id = MinecraftItemCatalog::BLOCK_ITEM_ID_BASE
-			+ static_cast<int32_t>(VOXEL_GENERATOR_DIRT_BLOCK_ID);
-		model.items[1].block_id = VOXEL_GENERATOR_DIRT_BLOCK_ID;
-		InventoryScreenEquipment worn = {};
-		worn.slot = MINECRAFT_EQUIPMENT_HEAD;
-		worn.item_id = MinecraftItemCatalog::IRON_HELMET_ITEM_ID;
-		model.equipment.push_back(worn);
-		index = 0;
-		while (index < 9)
 		{
-			InventoryScreenRecipe recipe = {};
-
-			recipe.recipe_id = 100U + static_cast<uint32_t>(index);
-			recipe.station_id = 0U;
-			recipe.output_item_id = MinecraftItemCatalog::OAK_PLANKS_ITEM_ID;
-			recipe.output_quantity = 4;
-			recipe.craftable = index == 7;
-			InventoryScreenIngredient ingredient = {};
-			ingredient.name = "Any log";
-			ingredient.required = 1;
-			ingredient.available = recipe.craftable ? 1 : 0;
-			recipe.ingredients.push_back(ingredient);
-			model.recipes.push_back(recipe);
-			++index;
+			/* Two planks stacked make sticks; side by side they do not. */
+			const int32_t up[9] = {0, planks, 0, 0, planks, 0, 0, 0, 0};
+			const int32_t side[9] = {planks, planks, 0, 0, 0, 0, 0, 0, 0};
+			if (!grid.match(up, 2, &match) || match.output_item_id != stick
+				|| match.output_quantity != 4)
+				return (fail("two stacked planks make 4 sticks"));
+			if (grid.match(side, 2, &match))
+				return (fail("planks side by side make nothing"));
 		}
-		return (model);
+		{
+			const int32_t square[9] = {planks, planks, 0, planks, planks, 0,
+				0, 0, 0};
+			if (!grid.match(square, 2, &match)
+				|| match.output_item_id != Items::WORKBENCH_ITEM_ID)
+				return (fail("four planks in a square make a crafting table"));
+		}
+		{
+			/* A pickaxe needs the crafting table's 3 by 3 grid. */
+			const int32_t pickaxe[9] = {planks, planks, planks, 0, stick, 0,
+				0, stick, 0};
+			const int32_t upside_down[9] = {0, stick, 0, 0, stick, 0, planks,
+				planks, planks};
+			if (!grid.match(pickaxe, 3, &match)
+				|| match.output_item_id != Items::WOOD_PICKAXE_ITEM_ID)
+				return (fail("planks over two sticks make a wooden pickaxe"));
+			if (grid.match(upside_down, 3, &match))
+				return (fail("an upside-down pickaxe makes nothing"));
+		}
+		{
+			const int32_t extra[9] = {0, planks, 0, 0, planks, 0, 0, 0, log};
+			if (grid.match(extra, 3, &match))
+				return (fail("a stray item spoils the recipe"));
+		}
+		return (0);
 	}
 
 	static int check_scene()
 	{
+		typedef InventoryScene::Target Target;
 		MenuController controller;
 		InventoryScene scene;
 		InventoryScreenRequest request = {};
-		const int pack_x = InventoryScene::Layout::PACK_X + 10;
-		const int recipe_x = InventoryScene::Layout::RECIPE_X + 10;
-		const int row_h = InventoryScene::Layout::ROW_H;
-		const int list_y = InventoryScene::Layout::LIST_Y;
+		InventoryScreenModel model = {};
+		std::map<int32_t, int32_t> counts;
+		int x = 0;
+		int y = 0;
 
+		counts[MinecraftItemCatalog::OAK_PLANKS_ITEM_ID] = 10;
+		model.layout.sync(counts);
+		model.crafting_table = false;
 		scene.on_enter();
-		scene.set_model(scene_model());
-		if (scene.recipe_order().size() != 9U
-			|| scene.recipe_order()[0] != 7U)
-			return (fail("craftable recipes are listed first"));
-		scene.update(click_at(pack_x, list_y + 4), controller);
+		scene.set_model(model);
+		/* Minecraft's slot positions: hotbar under the 3 rows, the grid
+		 * to the right of the player. */
+		if (!scene.target_position(Target{Target::SLOT, 0}, &x, &y)
+			|| y != InventoryScene::Layout::Y + 142 * 3
+			|| x != InventoryScene::Layout::X + 8 * 3)
+			return (fail("the hotbar sits at Minecraft's position"));
+		if (!scene.target_position(Target{Target::GRID, 0}, &x, &y)
+			|| x != InventoryScene::Layout::X + 98 * 3)
+			return (fail("the 2 by 2 grid sits at Minecraft's position"));
+		if (scene.target_position(Target{Target::GRID, 2}, &x, &y))
+			return (fail("the inventory grid is only 2 wide"));
+		/* Pick up the planks and put them in the grid. */
+		(void)scene.target_position(Target{Target::SLOT, 0}, &x, &y);
+		scene.update(click_at(x + 4, y + 4), controller);
 		if (!scene.take_request(request)
-			|| request.kind != InventoryScreenRequest::EQUIP
-			|| request.inventory_slot != 0
-			|| request.equipment_slot != MINECRAFT_EQUIPMENT_MAIN_HAND)
-			return (fail("clicking the bow asks to equip it"));
-		scene.update(click_at(pack_x, list_y + row_h + 4), controller);
+			|| request.kind != InventoryScreenRequest::LAYOUT
+			|| request.layout.cursor().count != 10)
+			return (fail("clicking a stack picks it up"));
+		(void)scene.target_position(Target{Target::GRID, 0}, &x, &y);
+		scene.update(click_at(x + 4, y + 4), controller);
 		if (!scene.take_request(request)
-			|| request.kind != InventoryScreenRequest::SELECT_BLOCK
-			|| request.block_id != VOXEL_GENERATOR_DIRT_BLOCK_ID)
-			return (fail("clicking dirt asks to place dirt"));
-		scene.update(click_at(pack_x, list_y + 2 * row_h + 4), controller);
-		if (scene.take_request(request))
-			return (fail("sticks can be neither worn nor placed"));
-		scene.update(click_at(InventoryScene::Layout::WORN_X + 10, list_y
-				+ 2 * row_h + 4), controller);
+			|| request.layout.grid(0).count != 10
+			|| !request.layout.cursor().empty())
+			return (fail("clicking the grid puts the stack down"));
+		/* The result slot asks the game to craft. */
+		(void)scene.target_position(Target{Target::RESULT, 0}, &x, &y);
+		MenuCanvas::MenuInput shift = click_at(x + 4, y + 4);
+		shift.shift_down = true;
+		scene.update(shift, controller);
 		if (!scene.take_request(request)
-			|| request.kind != InventoryScreenRequest::UNEQUIP
-			|| request.equipment_slot != MINECRAFT_EQUIPMENT_HEAD)
-			return (fail("clicking a worn helmet asks to take it off"));
-		scene.update(click_at(InventoryScene::Layout::WORN_X + 10, list_y
-				+ 3 * row_h + 4), controller);
-		if (scene.take_request(request))
-			return (fail("an empty worn slot asks for nothing"));
-		/* The next page of the backpack. */
-		scene.update(click_at(InventoryScene::Layout::PACK_X
-				+ InventoryScene::Layout::PACK_W - 10, list_y
-				+ InventoryScene::Layout::PACK_ROWS * row_h + 10), controller);
-		scene.update(click_at(pack_x, list_y + 4), controller);
-		if (!scene.take_request(request)
-			|| request.kind == InventoryScreenRequest::EQUIP
-			|| request.kind == InventoryScreenRequest::SELECT_BLOCK)
-		{
-			/* Second page starts at item 10: sticks, which ask for nothing. */
-		}
-		/* Pick the craftable recipe (listed first) and craft it. */
-		scene.update(click_at(recipe_x, list_y + 4), controller);
-		if (scene.take_request(request))
-			return (fail("selecting a recipe must not craft it"));
-		scene.update(click_at(recipe_x, 448 + 8), controller);
-		if (!scene.take_request(request)
-			|| request.kind != InventoryScreenRequest::CRAFT
-			|| request.recipe_id != 107U || request.station_id != 0U)
-			return (fail("the craft button crafts the selected recipe"));
-		/* An uncraftable recipe only explains itself. */
-		scene.update(click_at(recipe_x, list_y + row_h + 4), controller);
-		scene.update(click_at(recipe_x, 448 + 8), controller);
-		if (scene.take_request(request))
-			return (fail("an uncraftable recipe must not craft"));
+			|| request.kind != InventoryScreenRequest::CRAFT_RESULT
+			|| !request.shift)
+			return (fail("shift-clicking the result crafts them all"));
+		/* The crafting table: a 3 by 3 grid and no armour. */
+		model.crafting_table = true;
+		scene.set_model(model);
+		if (!scene.target_position(Target{Target::GRID, 8}, &x, &y)
+			|| scene.target_position(Target{Target::ARMOR, 0}, &x, &y))
+			return (fail("the crafting table has a 3 by 3 grid"));
 		MenuCanvas::MenuInput close = {};
 		close.key_escape = true;
 		scene.update(close, controller);
-		if (!scene.wants_close())
+		if (!scene.wants_close() || !scene.take_request(request)
+			|| request.kind != InventoryScreenRequest::CLOSE)
 			return (fail("escape closes the screen"));
 		scene.clear_close();
 		close = MenuCanvas::MenuInput();
@@ -541,6 +547,8 @@ int CraftingValidator::validate() const
 		status = check_workbench(*fixture);
 	if (status == 0)
 		status = check_equipment(*fixture);
+	if (status == 0)
+		status = check_grid(*fixture);
 	if (status == 0)
 		status = check_scene();
 	std::remove(snapshot_path());

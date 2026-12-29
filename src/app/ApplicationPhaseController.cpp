@@ -40,6 +40,18 @@ MenuCanvas::MenuInput ApplicationPhaseController::collect_menu_input(Application
 	in.key_escape = ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BACK) == FT_TRUE;
 	in.key_inventory = ft_dumb_control_was_pressed(FT_DUMB_CONTROL_INVENTORY)
 		== FT_TRUE;
+	in.mouse_right_clicked = ft_dumb_control_was_pressed(
+		FT_DUMB_CONTROL_MOUSE_SECONDARY) == FT_TRUE;
+	in.mouse_down = ft_dumb_control_is_down(FT_DUMB_CONTROL_MOUSE_PRIMARY)
+		== FT_TRUE;
+	in.mouse_right_down = ft_dumb_control_is_down(
+		FT_DUMB_CONTROL_MOUSE_SECONDARY) == FT_TRUE;
+	in.shift_down = ft_dumb_control_is_down(FT_DUMB_CONTROL_SNEAK) == FT_TRUE;
+	in.number_key = 0;
+	for (int digit = 0; digit < 9; ++digit)
+		if (ft_dumb_control_was_pressed(static_cast<ft_dumb_control>(
+				FT_DUMB_CONTROL_SLOT_1 + digit)) == FT_TRUE)
+			in.number_key = digit + 1;
 	return (in);
 }
 
@@ -309,14 +321,22 @@ void ApplicationPhaseController::render_gpu_frame(Phase phase,
 	if (window_width > 0 && window_height > 0)
 		renderer.resize_gpu(window_width, window_height);
 	if (phase == Phase::MAIN_MENU || phase == Phase::LOADING)
+	{
 		menu.render(gpu);
+		gpu->capture_menu_frame();
+	}
 	else if (phase == Phase::IN_GAME)
+	{
+		gpu->set_menu_open(false);
 		session.render(window, renderer, true);
+	}
 	else if (phase == Phase::IN_GAME_SETTINGS || phase == Phase::INVENTORY
 		|| phase == Phase::TRADE)
 	{
+		gpu->set_menu_open(true);
 		session.render(window, renderer, false);
 		menu.render_overlay(gpu);
+		gpu->capture_menu_frame();
 	}
 }
 

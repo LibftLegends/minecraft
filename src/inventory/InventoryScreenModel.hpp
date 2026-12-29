@@ -4,6 +4,8 @@
 # include "../../Libft/Modules/Game/game_inventory.hpp"
 # include "../../src/crafting/MinecraftRecipeCatalog.hpp"
 # include "../../src/inventory/MinecraftItemCatalog.hpp"
+# include "../../src/inventory/InventoryLayout.hpp"
+# include <map>
 # include <cstdint>
 # include <string>
 # include <vector>
@@ -53,6 +55,15 @@ struct InventoryScreenModel
 	uint32_t selected_block_id;
 	int32_t weight;
 	int32_t weight_limit;
+	/* Minecraft's screen: where everything is, the grid (3 wide at a
+	 * crafting table), and what the grid would make. */
+	InventoryLayout layout;
+	bool crafting_table;
+	ItemStack result;
+	/* The block each shown item looks like, for its icon. */
+	std::map<int32_t, uint32_t> display_blocks;
+	/* Which armour slot (MinecraftEquipmentSlot) each shown item fits. */
+	std::map<int32_t, uint32_t> wearable;
 };
 
 /* One thing the player asked for on the screen. */
@@ -65,7 +76,15 @@ struct InventoryScreenRequest
 		EQUIP,
 		UNEQUIP,
 		SELECT_BLOCK,
-		CLOSE
+		CLOSE,
+		/* Minecraft's screen: the slots were rearranged (`layout`). */
+		LAYOUT,
+		/* Take what the grid makes; `shift` crafts as many as possible. */
+		CRAFT_RESULT,
+		/* Wear the cursor's item in `equipment_slot`, or take what is worn
+		 * there onto the cursor. */
+		EQUIP_CURSOR,
+		UNEQUIP_TO_CURSOR
 	};
 	Kind kind;
 	uint32_t recipe_id;
@@ -73,6 +92,8 @@ struct InventoryScreenRequest
 	int32_t inventory_slot;
 	uint32_t equipment_slot;
 	uint32_t block_id;
+	InventoryLayout layout;
+	bool shift;
 };
 
 class InventoryScreenBuilder

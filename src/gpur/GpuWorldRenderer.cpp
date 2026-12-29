@@ -904,7 +904,6 @@ void GpuWorldRenderer::render(const Camera &input_camera, const World &world,
 		_entities.draw_on_top(arm, mvp);
 	}
 	draw_crosshair();
-	capture_debug_frame();
 	profile_mark("gpu arm hud");
 }
 

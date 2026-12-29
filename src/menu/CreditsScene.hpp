@@ -13,6 +13,8 @@ class CreditsScene : public MenuScene
 	CreditsScene &operator=(const CreditsScene &other);
 	void update(const MenuCanvas::MenuInput &in, MenuController &ctl) override;
 	void render(MenuCanvas &c) const override;
+  private:
+	MenuCanvas::MenuInput input_;
 };
 
 #endif

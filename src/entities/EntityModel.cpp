@@ -28,6 +28,7 @@ namespace
 		double base_z;
 		float brightness;
 		float flash;
+		float hurt;
 	};
 
 	struct Point
@@ -104,9 +105,14 @@ namespace
 			+ tilted_y * transform.scale);
 		vertex.position[2] = static_cast<float>(transform.base_z
 			+ turned_z * transform.scale);
-		vertex.color[0] = std::min(1.0f, (colour.r + (1.0f - colour.r) * flash) * light);
-		vertex.color[1] = std::min(1.0f, (colour.g + (1.0f - colour.g) * flash) * light);
-		vertex.color[2] = std::min(1.0f, (colour.b + (1.0f - colour.b) * flash) * light);
+		const float hurt = transform.hurt * 0.6f;
+		const float red = colour.r + (1.0f - colour.r) * flash;
+		const float green = colour.g + (1.0f - colour.g) * flash;
+		const float blue = colour.b + (1.0f - colour.b) * flash;
+
+		vertex.color[0] = std::min(1.0f, (red + (1.0f - red) * hurt) * light);
+		vertex.color[1] = std::min(1.0f, green * (1.0f - hurt) * light);
+		vertex.color[2] = std::min(1.0f, blue * (1.0f - hurt) * light);
 		out.push_back(vertex);
 	}
 
@@ -452,7 +458,7 @@ bool EntityModel::is_modelled(uint32_t type) noexcept
 
 void EntityModel::build(std::vector<EntityModelVertex> &out,
 	const EntityState &state, double origin_x, double origin_y,
-	double origin_z, double time_seconds, float brightness)
+	double origin_z, double time_seconds, float brightness, float hurt)
 {
 	Transform transform;
 	const bool dead = state.action_state
@@ -478,6 +484,7 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 	transform.base_z = state.position_z - origin_z;
 	transform.brightness = std::max(0.0f, std::min(1.0f, brightness));
 	transform.flash = 0.0f;
+	transform.hurt = std::max(0.0f, std::min(1.0f, hurt));
 	if (fusing)
 	{
 		/* Swell and flash white while the fuse burns. */
@@ -509,5 +516,148 @@ void EntityModel::build(std::vector<EntityModelVertex> &out,
 		default:
 			build_spider(out, transform, state, time_seconds);
 			break ;
+	}
+}
+
+namespace
+{
+	Transform dropped_transform(double x, double y, double z, double origin_x,
+		double origin_y, double origin_z, double time_seconds,
+		float brightness, double phase)
+	{
+		Transform transform = {};
+		const double turn = time_seconds * 1.6 + phase;
+		const double bob = 0.1 + 0.08 * std::sin(time_seconds * 2.5 + phase);
+
+		transform.yaw_cos = std::cos(turn);
+		transform.yaw_sin = std::sin(turn);
+		transform.tilt_cos = 1.0;
+		transform.tilt_sin = 0.0;
+		transform.scale = 1.0;
+		transform.flipped = false;
+		transform.base_x = x - origin_x;
+		transform.base_y = y + bob - origin_y;
+		transform.base_z = z - origin_z;
+		transform.brightness = std::max(0.0f, std::min(1.0f, brightness));
+		transform.flash = 0.0f;
+		transform.hurt = 0.0f;
+		return (transform);
+	}
+
+	Colour colour_from_rgb(uint32_t rgb)
+	{
+		const Colour colour = {static_cast<float>((rgb >> 16U) & 0xFFU) / 255.0f,
+			static_cast<float>((rgb >> 8U) & 0xFFU) / 255.0f,
+			static_cast<float>(rgb & 0xFFU) / 255.0f};
+		return (colour);
+	}
+}
+
+void EntityModel::build_dropped_item(std::vector<EntityModelVertex> &out,
+	double x, double y, double z, double origin_x, double origin_y,
+	double origin_z, double time_seconds, float brightness,
+	const uint32_t *const faces[6], int grid, double phase)
+{
+	static const double HALF = 0.125;
+	/* Per face: a corner, the direction of a texture column and of a
+	 * texture row (downwards on the sides), and the face shade. */
+	struct FaceFrame
+	{
+		Point corner;
+		Point across;
+		Point down;
+		float shade;
+	};
+	static const FaceFrame FRAMES[6] = {
+		/* west, x = -half, looking from -x: columns run -z to +z */
+		{{-HALF, 2 * HALF, -HALF}, {0, 0, 2 * HALF}, {0, -2 * HALF, 0}, 0.65f},
+		/* east */
+		{{HALF, 2 * HALF, HALF}, {0, 0, -2 * HALF}, {0, -2 * HALF, 0}, 0.65f},
+		/* down */
+		{{-HALF, 0, HALF}, {2 * HALF, 0, 0}, {0, 0, -2 * HALF}, 0.5f},
+		/* up */
+		{{-HALF, 2 * HALF, -HALF}, {2 * HALF, 0, 0}, {0, 0, 2 * HALF}, 1.0f},
+		/* north, z = -half */
+		{{HALF, 2 * HALF, -HALF}, {-2 * HALF, 0, 0}, {0, -2 * HALF, 0}, 0.8f},
+		/* south */
+		{{-HALF, 2 * HALF, HALF}, {2 * HALF, 0, 0}, {0, -2 * HALF, 0}, 0.8f}};
+	const Transform transform = dropped_transform(x, y, z, origin_x, origin_y,
+		origin_z, time_seconds, brightness, phase);
+
+	if (grid <= 0)
+		return ;
+	for (int face = 0; face < 6; ++face)
+	{
+		const FaceFrame &frame = FRAMES[face];
+		if (faces[face] == nullptr)
+			continue ;
+		for (int row = 0; row < grid; ++row)
+			for (int column = 0; column < grid; ++column)
+			{
+				const double u0 = static_cast<double>(column) / grid;
+				const double u1 = static_cast<double>(column + 1) / grid;
+				const double v0 = static_cast<double>(row) / grid;
+				const double v1 = static_cast<double>(row + 1) / grid;
+				const Colour colour = colour_from_rgb(
+					faces[face][row * grid + column]);
+				Point corners[4];
+				const double us[4] = {u0, u1, u1, u0};
+				const double vs[4] = {v0, v0, v1, v1};
+
+				for (int corner = 0; corner < 4; ++corner)
+				{
+					corners[corner].x = frame.corner.x + frame.across.x * us[corner]
+						+ frame.down.x * vs[corner];
+					corners[corner].y = frame.corner.y + frame.across.y * us[corner]
+						+ frame.down.y * vs[corner];
+					corners[corner].z = frame.corner.z + frame.across.z * us[corner]
+						+ frame.down.z * vs[corner];
+				}
+				emit_vertex(out, transform, corners[0], colour, frame.shade);
+				emit_vertex(out, transform, corners[1], colour, frame.shade);
+				emit_vertex(out, transform, corners[2], colour, frame.shade);
+				emit_vertex(out, transform, corners[0], colour, frame.shade);
+				emit_vertex(out, transform, corners[2], colour, frame.shade);
+				emit_vertex(out, transform, corners[3], colour, frame.shade);
+			}
+	}
+}
+
+void EntityModel::build_dropped_sprite(std::vector<EntityModelVertex> &out,
+	double x, double y, double z, double origin_x, double origin_y,
+	double origin_z, double time_seconds, float brightness,
+	const uint32_t *icon, double phase)
+{
+	static const int SIZE = 16;
+	static const double PIXEL = 0.5 / SIZE;
+	const Transform transform = dropped_transform(x, y, z, origin_x, origin_y,
+		origin_z, time_seconds, brightness, phase);
+
+	/* One box per run of same-coloured pixels in a row keeps the count
+	 * of boxes small. */
+	for (int row = 0; row < SIZE; ++row)
+	{
+		int column = 0;
+		while (column < SIZE)
+		{
+			const uint32_t argb = icon[row * SIZE + column];
+			if ((argb >> 24U) < 0x80U)
+			{
+				++column;
+				continue ;
+			}
+			int end = column + 1;
+			while (end < SIZE && icon[row * SIZE + end] == argb)
+				++end;
+			const Colour colour = colour_from_rgb(argb);
+			const double left = (static_cast<double>(column) - SIZE / 2.0) * PIXEL;
+			const double right = (static_cast<double>(end) - SIZE / 2.0) * PIXEL;
+			const double top = static_cast<double>(SIZE - row) * PIXEL;
+			const Part part = {{(left + right) * 0.5, top - PIXEL * 0.5, 0.0},
+				{(right - left) * 0.5, PIXEL * 0.5, PIXEL * 0.5},
+				{0.0, 0.0, 0.0}, 0.0, 0.0, 0.0, colour};
+			emit_box(out, transform, part);
+			column = end;
+		}
 	}
 }

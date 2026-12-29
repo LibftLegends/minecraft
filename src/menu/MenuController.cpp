@@ -27,7 +27,12 @@ static bool menu_input_changed(const MenuCanvas::MenuInput &left,
         || left.key_up != right.key_up || left.key_down != right.key_down
         || left.key_enter != right.key_enter
         || left.key_escape != right.key_escape
-        || left.key_inventory != right.key_inventory;
+        || left.key_inventory != right.key_inventory
+        || left.mouse_right_clicked != right.mouse_right_clicked
+        || left.mouse_down != right.mouse_down
+        || left.mouse_right_down != right.mouse_right_down
+        || left.shift_down != right.shift_down
+        || left.number_key != right.number_key;
 }
 
 std::string MenuController::make_seed()

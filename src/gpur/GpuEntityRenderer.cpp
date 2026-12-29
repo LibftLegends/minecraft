@@ -1,7 +1,13 @@
+#include "../entities/WorldItemStore.hpp"
+#include "../hud/HudCanvas.hpp"
+#include "../inventory/MinecraftItemCatalog.hpp"
+#include "../../Libft/Modules/Voxel/voxel_mesh.hpp"
+#include "../../Libft/Modules/Voxel/voxel_api.hpp"
 #include "../../src/gpur/GpuEntityRenderer.hpp"
 #include "../../src/entities/ProjectileClock.hpp"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 
 namespace
 {
@@ -95,20 +101,31 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 	if (_vao == 0)
 		return ;
 	_vertices.clear();
-	if (drops != nullptr)
-	{
-		for (std::size_t index = 0; index < drops->count; ++index)
-			EntityModel::build_block_drop(_vertices, drops->positions[index],
-				camera.x, camera.y, camera.z, time_seconds);
-	}
 	if (store != nullptr && store->query_radius(camera.x, camera.y, camera.z,
 			RENDER_RADIUS, MAXIMUM_VISIBLE_ENTITIES, snapshots) != FT_ERR_SUCCESS)
 		snapshots.clear();
+	for (auto &entry : _hurt)
+		entry.second.seen = false;
 	for (std::size_t index = 0; index < snapshots.size(); ++index)
 	{
 		const EntityState &state = snapshots[index].state;
 		uint8_t light_level = 15U;
 		float brightness = 1.0f;
+		float hurt = 0.0f;
+
+		{
+			auto found = _hurt.find(state.id);
+			if (found == _hurt.end())
+				found = _hurt.emplace(state.id,
+					HurtTrack{state.health, -1.0e9, true}).first;
+			HurtTrack &track = found->second;
+			if (state.health < track.health)
+				track.hurt_at = time_seconds;
+			track.health = state.health;
+			track.seen = true;
+			if (time_seconds - track.hurt_at < HURT_SECONDS)
+				hurt = 1.0f;
+		}
 
 		if (!EntityModel::is_modelled(state.type))
 			continue ;
@@ -136,7 +153,16 @@ void GpuEntityRenderer::render(const Camera &camera, const World &world,
 			continue ;
 		}
 		EntityModel::build(_vertices, state, camera.x, camera.y, camera.z,
-			time_seconds, brightness);
+			time_seconds, brightness, hurt);
+	}
+	this->build_dropped_items(camera, world, drops, time_seconds);
+	/* Forget creatures that left the view so the table stays small. */
+	for (auto entry = _hurt.begin(); entry != _hurt.end();)
+	{
+		if (!entry->second.seen)
+			entry = _hurt.erase(entry);
+		else
+			++entry;
 	}
 	if (_vertices.empty())
 		return ;
@@ -191,4 +217,66 @@ void GpuEntityRenderer::draw_on_top(const std::vector<EntityModelVertex> &vertic
 	glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
 	glEnable(GL_CULL_FACE);
 	glBindVertexArray(0);
+}
+
+void GpuEntityRenderer::build_dropped_items(const Camera &camera,
+	const World &world, const WorldItemRenderQuery *drops, double time_seconds)
+{
+	/* `drops` comes from the renderer, which keeps it current each frame. */
+	if (drops == nullptr || drops->count == 0U)
+		return ;
+	if (!_item_catalog)
+	{
+		std::unique_ptr<MinecraftItemCatalog> catalog(
+			new (std::nothrow) MinecraftItemCatalog());
+		if (!catalog || catalog->initialize() != FT_ERR_SUCCESS)
+			return ;
+		_item_catalog = std::move(catalog);
+	}
+	for (std::size_t index = 0; index < drops->count; ++index)
+	{
+		const WorldItemRenderPosition &item = drops->positions[index];
+		const double dx = item.x - camera.x;
+		const double dy = item.y - camera.y;
+		const double dz = item.z - camera.z;
+		uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
+		uint8_t light_level = 15U;
+		float brightness = 1.0f;
+
+		if (dx * dx + dy * dy + dz * dz
+			> DROPPED_ITEM_RADIUS * DROPPED_ITEM_RADIUS)
+			continue ;
+		if (_item_catalog->resolve_display_block(item.item_id, &block_id)
+				!= FT_ERR_SUCCESS)
+			block_id = GAME_VOXEL_AIR_BLOCK;
+		const bool cube = block_id != GAME_VOXEL_AIR_BLOCK
+			&& voxel_block_is_cross_plant(block_id) != FT_TRUE;
+		if (world.light_level_at(static_cast<int32_t>(std::floor(item.x)),
+				static_cast<int32_t>(std::floor(item.y + 0.2)),
+				static_cast<int32_t>(std::floor(item.z)), &light_level))
+			brightness = 0.3f + 0.7f * static_cast<float>(light_level) / 15.0f;
+		const double phase = static_cast<double>(item.entity_id % 97U) * 0.37;
+		if (cube)
+		{
+			const uint32_t *faces[6];
+			for (int face = 0; face < 6; ++face)
+				faces[face] = HudCanvas::block_face_grid(block_id,
+					static_cast<uint8_t>(face));
+			EntityModel::build_dropped_item(_vertices, item.x, item.y, item.z,
+				camera.x, camera.y, camera.z, time_seconds, brightness, faces,
+				HudCanvas::FACE_GRID, phase);
+			continue ;
+		}
+		auto icon = _item_icons.find(item.item_id);
+		if (icon == _item_icons.end())
+		{
+			std::vector<uint32_t> pixels(16U * 16U, 0U);
+			HudCanvas::draw_item_icon(pixels.data(), 16, 16, 0, 0,
+				item.item_id, block_id);
+			icon = _item_icons.emplace(item.item_id, std::move(pixels)).first;
+		}
+		EntityModel::build_dropped_sprite(_vertices, item.x, item.y, item.z,
+			camera.x, camera.y, camera.z, time_seconds, brightness,
+			icon->second.data(), phase);
+	}
 }

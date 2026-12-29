@@ -3,6 +3,7 @@
 #include "../../src/app/GameSessionEntityState.hpp"
 #include "../../src/entities/WorldAnimalSimulation.hpp"
 #include "../../src/entities/WorldProjectileSimulation.hpp"
+#include "../../src/physics/PlayerGeometry.hpp"
 #include "../../src/inventory/MinecraftLootCatalog.hpp"
 #include "../../src/transactions/WorldItemPickupTransaction.hpp"
 #include "../../src/transactions/WorldItemCraftTransaction.hpp"
@@ -26,6 +27,8 @@
 #include "../../Libft/Modules/Encryption/encryption.hpp"
 #include "../../Libft/Modules/File/file_utils.hpp"
 #include "../../Libft/Modules/RNG/rng.hpp"
+#include <cstdlib>
+#include <map>
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -43,7 +46,10 @@ const char *GameSession::BIOME_NAMES[5] = {"PLAINS", "HILLS", "DESERT", "SNOW", 
 
 namespace
 {
-	static const int32_t PLAYER_INITIAL_HIT_POINTS = 100;
+	/* Minecraft's 20 points: 10 hearts. */
+	static const int32_t PLAYER_INITIAL_HIT_POINTS = 20;
+	/* Minecraft survival reach for blocks. */
+	static const double PLAYER_BLOCK_REACH = BlockInteractor::BLOCK_REACH;
 	struct GameSessionWorldRegistryEntry
 	{
 		uint8_t world_id[32];
@@ -1989,6 +1995,17 @@ int GameSession::start_with_world_id_internal(const std::string &seed,
 	}
 	startup_restore_stage = "recipe-catalog-initialization";
 	error_code_ = recipe_catalog_.initialize(item_catalog_);
+	if (error_code_ == FT_ERR_SUCCESS)
+	{
+		/* The grid is a view of the recipes; without it the screen still
+		 * shows the inventory. */
+		const int32_t grid_error = crafting_grid_.initialize(recipe_catalog_);
+		if (grid_error != FT_ERR_SUCCESS)
+			std::fprintf(stderr, "[Session] crafting grid unavailable error=%d\n",
+				grid_error);
+		for (const std::string &problem : crafting_grid_.problems())
+			std::fprintf(stderr, "[Session] crafting grid: %s\n", problem.c_str());
+	}
 	if (error_code_ != FT_ERR_SUCCESS)
 	{
 		std::fprintf(stderr, "[Session] startup failed stage=%s error=%d\n",
@@ -8955,9 +8972,124 @@ int32_t GameSession::build_inventory_screen(
 	const bool workbench = this->find_nearby_station(
 		static_cast<uint32_t>(MinecraftRecipeCatalog::WORKBENCH_STATION_ID),
 		&station_x, &station_y, &station_z, &station_revision);
-	return (InventoryScreenBuilder::build(this->recipe_catalog_,
+	result = InventoryScreenBuilder::build(this->recipe_catalog_,
 		this->item_catalog_, this->player_character_.get_inventory(),
-		equipment, workbench, this->selected_block_id_, model_out));
+		equipment, workbench, this->selected_block_id_, model_out);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	const char *debug_open = std::getenv("FT_VOX_DEBUG_OPEN");
+	if (this->crafting_table_open_ && !workbench
+		&& (debug_open == nullptr || std::strcmp(debug_open, "table") != 0))
+		this->crafting_table_open_ = false;
+	this->sync_inventory_layout();
+	this->hotbar_.set_grid_width(this->crafting_table_open_ ? 3 : 2);
+	model_out.layout = this->hotbar_;
+	model_out.crafting_table = this->crafting_table_open_;
+	model_out.result = {0, 0};
+	{
+		int32_t cells[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+		CraftingGrid::Match match = {};
+		for (int index = 0; index < 9; ++index)
+			cells[index] = this->hotbar_.grid(index).item_id;
+		if (this->crafting_grid_.match(cells, this->hotbar_.grid_width(), &match))
+			model_out.result = {match.output_item_id, match.output_quantity};
+	}
+	/* Icons and armour slots for everything the screen can show. */
+	std::vector<int32_t> shown;
+	for (int index = 0; index < InventoryLayout::SLOT_COUNT; ++index)
+		shown.push_back(this->hotbar_.slot(index).item_id);
+	for (int index = 0; index < InventoryLayout::GRID_SIZE; ++index)
+		shown.push_back(this->hotbar_.grid(index).item_id);
+	shown.push_back(this->hotbar_.cursor().item_id);
+	shown.push_back(model_out.result.item_id);
+	for (const InventoryScreenEquipment &worn : model_out.equipment)
+		shown.push_back(worn.item_id);
+	for (const int32_t item_id : shown)
+	{
+		uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
+		MinecraftEquipmentRule rule = {};
+		if (item_id <= 0 || model_out.display_blocks.count(item_id) != 0U)
+			continue ;
+		if (this->item_catalog_.resolve_display_block(item_id, &block_id)
+			!= FT_ERR_SUCCESS)
+			block_id = GAME_VOXEL_AIR_BLOCK;
+		model_out.display_blocks[item_id] = block_id;
+		if (this->item_catalog_.resolve_equipment_rule(item_id, &rule)
+			== FT_ERR_SUCCESS)
+			model_out.wearable[item_id] = static_cast<uint32_t>(rule.slot);
+	}
+	return (FT_ERR_SUCCESS);
+}
+
+int32_t GameSession::craft_from_grid(InventoryLayout &layout, bool all)
+{
+	int crafted = 0;
+
+	/* Shift-click crafts until the grid runs out or the inventory is
+	 * full, as in Minecraft; a click crafts once onto the cursor. */
+	for (int round = 0; round < 64; ++round)
+	{
+		int32_t cells[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+		CraftingGrid::Match match = {};
+		for (int index = 0; index < 9; ++index)
+			cells[index] = layout.grid(index).item_id;
+		if (!this->crafting_grid_.match(cells, layout.grid_width(), &match))
+			break ;
+		const ItemStack cursor = layout.cursor();
+		if (!all && !cursor.empty() && (cursor.item_id != match.output_item_id
+				|| cursor.count + match.output_quantity
+					> layout.max_stack(match.output_item_id)))
+			break ;
+		/* Every recipe can be made in Minecraft without unlocking it. */
+		ft_bool known = FT_FALSE;
+		if (this->recipe_catalog_.is_recipe_known(match.recipe_id, &known)
+				== FT_ERR_SUCCESS && known != FT_TRUE)
+			(void)this->recipe_catalog_.unlock_recipe(match.recipe_id,
+				0x4752494400000000ULL | match.recipe_id, &known);
+		uint64_t revision = 0U;
+		uint64_t request_id = 0U;
+		MinecraftCraftActionResult craft_result = {};
+		int32_t result = this->player_character_.get_inventory().get_revision(
+			&revision);
+		if (result == FT_ERR_SUCCESS)
+			result = this->transaction_journal_.next_request_id(
+				WorldItemCraftTransaction::journal_scope(), &request_id);
+		if (result != FT_ERR_SUCCESS)
+			return (crafted > 0 ? FT_ERR_SUCCESS : result);
+		if (match.station_id == static_cast<uint32_t>(
+				MinecraftRecipeCatalog::HAND_STATION_ID))
+			result = this->craft_hand_recipe(request_id, match.recipe_id, 1,
+				revision, &craft_result);
+		else
+		{
+			int32_t station_x = 0;
+			int32_t station_y = 0;
+			int32_t station_z = 0;
+			uint64_t station_revision = 0U;
+			if (!this->find_nearby_station(match.station_id, &station_x,
+					&station_y, &station_z, &station_revision))
+				return (crafted > 0 ? FT_ERR_SUCCESS : FT_ERR_PERMISSION_DENIED);
+			result = this->craft_station_recipe(request_id, match.recipe_id, 1,
+				revision, match.station_id, station_x, station_y, station_z,
+				station_revision, &craft_result);
+		}
+		if (result != FT_ERR_SUCCESS)
+			return (crafted > 0 ? FT_ERR_SUCCESS : result);
+		layout.consume_grid();
+		if (all)
+		{
+			if (layout.add_from_result(match.output_item_id,
+					match.output_quantity) > 0)
+				all = false;
+		}
+		else
+			layout.set_cursor({match.output_item_id,
+				(cursor.empty() ? 0 : cursor.count) + match.output_quantity});
+		++crafted;
+		if (!all)
+			break ;
+	}
+	return (crafted > 0 ? FT_ERR_SUCCESS : FT_ERR_NOT_FOUND);
 }
 
 int32_t GameSession::apply_inventory_request(
@@ -8971,11 +9103,88 @@ int32_t GameSession::apply_inventory_request(
 
 	if (!this->active_)
 		return (FT_ERR_INVALID_OPERATION);
-	if (request.kind == InventoryScreenRequest::NONE
-		|| request.kind == InventoryScreenRequest::CLOSE)
+	if (request.kind == InventoryScreenRequest::NONE)
 		return (FT_ERR_SUCCESS);
 	std::lock_guard<std::recursive_mutex> item_transaction_lock(
 		this->item_instance_transaction_mutex_);
+	if (request.kind == InventoryScreenRequest::LAYOUT
+		|| request.kind == InventoryScreenRequest::CLOSE
+		|| request.kind == InventoryScreenRequest::CRAFT_RESULT
+		|| request.kind == InventoryScreenRequest::EQUIP_CURSOR
+		|| request.kind == InventoryScreenRequest::UNEQUIP_TO_CURSOR)
+	{
+		/* The screen only moves items around: it must hold exactly what
+		 * the player owns, or its copy is out of date. */
+		InventoryLayout layout = request.layout;
+		this->sync_inventory_layout();
+		if (layout.totals() != this->hotbar_.totals())
+			return (FT_ERR_INVALID_STATE);
+		layout.set_max_stack(this->hotbar_.max_stack_function());
+		result = FT_ERR_SUCCESS;
+		if (request.kind == InventoryScreenRequest::CLOSE)
+		{
+			/* What does not fit stays owned and comes back into view when
+			 * room frees up. */
+			(void)layout.return_grid_and_cursor();
+			this->crafting_table_open_ = false;
+			layout.set_grid_width(2);
+		}
+		else if (request.kind == InventoryScreenRequest::CRAFT_RESULT)
+			result = this->craft_from_grid(layout, request.shift);
+		else if (request.kind == InventoryScreenRequest::EQUIP_CURSOR)
+		{
+			const ItemStack cursor = layout.cursor();
+			MinecraftEquipmentRule rule = {};
+			if (this->item_catalog_.resolve_equipment_rule(cursor.item_id, &rule)
+					!= FT_ERR_SUCCESS
+				|| static_cast<uint32_t>(rule.slot) != request.equipment_slot)
+				return (FT_ERR_INVALID_ARGUMENT);
+			ft_sharedptr<game_item> worn_before;
+			const int32_t game_slot = request.equipment_slot
+				== MINECRAFT_EQUIPMENT_OFF_HAND ? EQUIP_OFF_HAND
+				: request.equipment_slot == MINECRAFT_EQUIPMENT_HEAD ? EQUIP_HEAD
+				: request.equipment_slot == MINECRAFT_EQUIPMENT_CHEST ? EQUIP_CHEST
+				: request.equipment_slot == MINECRAFT_EQUIPMENT_LEGS ? EQUIP_LEGS
+				: EQUIP_FEET;
+			int32_t worn_id = 0;
+			if (this->player_character_.read_equipped_item(game_slot, worn_before)
+					== FT_ERR_SUCCESS && worn_before)
+				worn_id = worn_before->get_item_id();
+			/* Wearing swaps with what was worn there, which goes onto the
+			 * cursor, as in Minecraft. */
+			if (worn_id != 0)
+				result = this->unequip_item(request.equipment_slot);
+			if (result == FT_ERR_SUCCESS)
+				result = this->equip_item(cursor.item_id, request.equipment_slot);
+			if (result == FT_ERR_SUCCESS)
+				layout.set_cursor(worn_id != 0 ? ItemStack{worn_id, 1}
+					: ItemStack{cursor.item_id, cursor.count - 1});
+		}
+		else if (request.kind == InventoryScreenRequest::UNEQUIP_TO_CURSOR)
+		{
+			ft_sharedptr<game_item> worn_before;
+			std::vector<game_inventory_item_snapshot> worn;
+			int32_t worn_id = 0;
+			if (game_session_snapshot_equipment(this->player_character_, worn)
+				== FT_ERR_SUCCESS)
+				for (const game_inventory_item_snapshot &item : worn)
+					if (InventoryScreenBuilder::equipment_slot_for_game_slot(
+							item.slot) == request.equipment_slot)
+						worn_id = item.item_id;
+			if (worn_id == 0)
+				return (FT_ERR_NOT_FOUND);
+			result = this->unequip_item(request.equipment_slot);
+			if (result == FT_ERR_SUCCESS)
+				layout.set_cursor({worn_id, 1});
+		}
+		/* The game now owns what the transactions left; keep the
+		 * arrangement and reconcile the amounts. */
+		this->hotbar_ = layout;
+		this->hotbar_inventory_revision_ = UINT64_MAX;
+		this->hotbar_held_item_ = -1;
+		this->sync_inventory_layout();
+		return (result);
+	}
 	if (request.kind == InventoryScreenRequest::SELECT_BLOCK)
 	{
 		MinecraftBlockItemRule rule = {};
@@ -10290,7 +10499,7 @@ int32_t GameSession::till_farmland(uint64_t request_id, int32_t inventory_slot,
 		&direction_y, &direction_z);
 	result = this->world_.raycast_edit_target(this->camera_.x,
 		this->camera_.y, this->camera_.z, direction_x, direction_y,
-		direction_z, 6.0, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+		direction_z, PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
 		&place_z, &hit_block_id);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
@@ -10348,7 +10557,7 @@ int32_t GameSession::complete_placement(const PendingPlacement &placement,
 	if (result != FT_ERR_SUCCESS)
 		return (result);
 	result = this->world_.replace_block_state_at(placement.x, placement.y,
-		placement.z, GAME_VOXEL_AIR_BLOCK, placement.block,
+		placement.z, placement.previous_block, placement.block,
 		placement.voxel_revision, terrain);
 	if (result != FT_ERR_SUCCESS)
 	{
@@ -10448,7 +10657,7 @@ int32_t GameSession::place_inventory_block_internal(uint64_t request_id,
 			&direction_y, &direction_z);
 		result = this->world_.raycast_edit_target(this->camera_.x,
 			this->camera_.y, this->camera_.z, direction_x, direction_y,
-			direction_z, 10.0, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+			direction_z, PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
 			&place_z, &hit_block_id);
 	}
 	if (result != FT_ERR_SUCCESS)
@@ -10463,9 +10672,12 @@ int32_t GameSession::place_inventory_block_internal(uint64_t request_id,
 	const double dz = this->camera_.z - (static_cast<double>(world_z) + 0.5);
 	if (dx * dx + dy * dy + dz * dz > 100.0)
 		return (FT_ERR_OUT_OF_RANGE);
+	/* A block goes into air or replaces water or lava, as in Minecraft. */
 	if (!this->world_.block_id_at(world_x, world_y, world_z,
 			&current_block_id)
-		|| current_block_id != GAME_VOXEL_AIR_BLOCK)
+		|| (current_block_id != GAME_VOXEL_AIR_BLOCK
+			&& voxel_block_is_water_fluid(current_block_id) != FT_TRUE
+			&& voxel_block_is_lava_fluid(current_block_id) != FT_TRUE))
 		return (FT_ERR_INVALID_STATE);
 	if (block_id == VOXEL_GENERATOR_WHEAT_CROP_IMMATURE_BLOCK_ID)
 	{
@@ -10539,12 +10751,13 @@ int32_t GameSession::place_inventory_block_internal(uint64_t request_id,
 		/* Freeze the authorized target before the camera can move. Only
 		 * immutable save data and the staged terrain go to the worker. */
 		placement.reset(new (std::nothrow) PendingPlacement{request_id, world_x,
-			world_y, world_z, block_id, expected_voxel_revision,
-			std::move(inventory_before), std::move(inventory_after)});
+			world_y, world_z, block_id, current_block_id,
+			expected_voxel_revision, std::move(inventory_before),
+			std::move(inventory_after)});
 		if (!placement)
 			return (FT_ERR_NO_MEMORY);
 		result = this->world_.capture_block_state_write(world_x, world_y, world_z,
-			GAME_VOXEL_AIR_BLOCK, block_id, expected_voxel_revision, terrain);
+			current_block_id, block_id, expected_voxel_revision, terrain);
 	}
 	else
 		result = this->transaction_journal_.serialize(journal_before);
@@ -10585,7 +10798,7 @@ int32_t GameSession::place_inventory_block_internal(uint64_t request_id,
 	if (result == FT_ERR_SUCCESS)
 	{
 		result = this->world_.replace_block_state_at(world_x, world_y, world_z,
-			GAME_VOXEL_AIR_BLOCK, block_id, expected_voxel_revision);
+			current_block_id, block_id, expected_voxel_revision);
 		if (result == FT_ERR_SUCCESS)
 			world_changed = true;
 	}
@@ -10604,7 +10817,7 @@ rollback_block_placement:
 			chunk_z);
 		const int32_t rollback_result = changed_chunk == nullptr
 			? FT_ERR_NOT_FOUND : this->world_.replace_block_state_at(world_x,
-				world_y, world_z, block_id, GAME_VOXEL_AIR_BLOCK,
+				world_y, world_z, block_id, current_block_id,
 				changed_chunk->voxel_revision);
 		if (rollback_result != FT_ERR_SUCCESS)
 		{
@@ -10631,7 +10844,7 @@ rollback_block_placement:
 				chunk_z);
 			const int32_t world_restore = current_chunk == nullptr
 				? FT_ERR_NOT_FOUND : this->world_.replace_block_state_at(world_x,
-					world_y, world_z, GAME_VOXEL_AIR_BLOCK, block_id,
+					world_y, world_z, current_block_id, block_id,
 					current_chunk->voxel_revision);
 			if (world_restore == FT_ERR_SUCCESS)
 			{
@@ -10745,8 +10958,8 @@ int32_t GameSession::transfer_fluid_bucket(uint64_t request_id,
 		&direction_y, &direction_z);
 	result = this->world_.raycast_edit_target(this->camera_.x,
 		this->camera_.y, this->camera_.z, direction_x, direction_y,
-		direction_z, 10.0, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
-		&place_z, &hit_block_id);
+		direction_z, PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+		&place_z, &hit_block_id, pickup_source);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
 	if (pickup_source)
@@ -12002,12 +12215,16 @@ GameSession::Action GameSession::handle_navigation()
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: input poll scope end failed (%d)\n",
 			analytics_error);
-	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BACK) == FT_TRUE)
-		return (Action::EXIT_TO_MENU);
-	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE)
+	/* Esc opens the pause menu (its Main menu button leaves the world),
+	 * E the inventory with its 2 by 2 grid, as in Minecraft. */
+	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_BACK) == FT_TRUE
+		|| ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE)
 		return (Action::OPEN_SETTINGS);
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_INVENTORY) == FT_TRUE)
+	{
+		this->crafting_table_open_ = false;
 		return (Action::OPEN_INVENTORY);
+	}
 	/* M shows or hides the statistics overlay: FPS, triangles, cubes and
 	 * chunks. */
 	if (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_SETTINGS) == FT_TRUE)
@@ -12732,24 +12949,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 					return (Action::FAILED);
 				}
 			}
-			if (this->player_character_.get_hit_points() <= 0)
-			{
-				/* Survival has a single bounded recovery path. Keep inventory and
-				 * world state, and return the player to the configured spawn unless
-				 * that chunk is currently reserved by world regeneration. */
-				if (!game_session_revision_barrier_blocks_position(this->world_,
-						this->player_spawn_x_, this->player_spawn_z_))
-				{
-					this->camera_.x = this->player_spawn_x_;
-					this->camera_.z = this->player_spawn_z_;
-				}
-				PlayerController::spawn_player_on_ground(&this->camera_,
-					this->world_);
-				this->player_character_.set_hit_points(
-					PLAYER_INITIAL_HIT_POINTS);
-				this->player_character_.restore_armor();
-				this->sync_player_character_location();
-			}
+			/* At 0 hit points update_vitals shows the death screen and
+			 * respawns the player when asked. */
 			if (this->save_session_snapshot() != FT_ERR_SUCCESS)
 			{
 				const int32_t checkpoint_error = error_code_;
@@ -12925,7 +13126,10 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 		processing_tick_accumulator_ -= elapsed_ticks;
 	}
 	simulation_timer.finish();
-	this->update_camera_movement(delta_seconds);
+	if (!this->dead_)
+		this->update_camera_movement(delta_seconds);
+	this->update_vitals(delta_seconds);
+	this->update_hotbar();
 	error_code_ = update_revision_occupancy();
 	if (error_code_ != FT_ERR_SUCCESS)
 	{
@@ -12986,6 +13190,8 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	if (secondary_pressed && !this->bow_held_)
 	{
 		int32_t interaction_error = this->try_open_trade();
+		if (interaction_error == FT_ERR_NOT_FOUND)
+			interaction_error = this->try_open_crafting_table();
 		if (interaction_error == FT_ERR_NOT_FOUND)
 		{
 			interaction_error = this->try_place_selected_inventory_block(true);
@@ -13086,6 +13292,331 @@ GameSession::Action GameSession::tick_world(double delta_seconds,
 	return (Action::CONTINUE);
 }
 
+void GameSession::respawn_player()
+{
+	/* Keep inventory and world state, and return the player to the spawn
+	 * unless world regeneration currently reserves that chunk. */
+	if (!game_session_revision_barrier_blocks_position(this->world_,
+			this->player_spawn_x_, this->player_spawn_z_))
+	{
+		this->camera_.x = this->player_spawn_x_;
+		this->camera_.z = this->player_spawn_z_;
+	}
+	PlayerController::spawn_player_on_ground(&this->camera_, this->world_);
+	this->camera_.vertical_velocity = 0.0;
+	this->player_character_.set_hit_points(PLAYER_INITIAL_HIT_POINTS);
+	this->player_character_.restore_armor();
+	this->sync_player_character_location();
+	this->vitals_.reset();
+	this->dead_ = false;
+	this->dead_seconds_ = 0.0;
+}
+
+void GameSession::update_vitals(double delta_seconds)
+{
+	const int32_t hit_points = this->player_character_.get_hit_points();
+
+	if (this->dead_)
+	{
+		this->dead_seconds_ += delta_seconds;
+		/* A moment before respawning, so a held key does not skip it. */
+		if (this->dead_seconds_ > 1.0
+			&& (ft_dumb_control_was_pressed(FT_DUMB_CONTROL_JUMP) == FT_TRUE
+				|| ft_dumb_control_was_pressed(FT_DUMB_CONTROL_CONFIRM) == FT_TRUE))
+			this->respawn_player();
+		return ;
+	}
+	if (hit_points <= 0)
+	{
+		this->dead_ = true;
+		this->dead_seconds_ = 0.0;
+		return ;
+	}
+	const int32_t x = static_cast<int32_t>(std::floor(this->camera_.x));
+	const int32_t z = static_cast<int32_t>(std::floor(this->camera_.z));
+	const double feet_y = this->camera_.y - PlayerGeometry::PLAYER_EYE_HEIGHT;
+	uint32_t feet_block = GAME_VOXEL_AIR_BLOCK;
+	uint32_t eye_block = GAME_VOXEL_AIR_BLOCK;
+	bool on_ladder = false;
+	for (int32_t y = static_cast<int32_t>(std::floor(feet_y));
+		y <= static_cast<int32_t>(std::floor(feet_y)) + 1; ++y)
+	{
+		uint32_t block = GAME_VOXEL_AIR_BLOCK;
+		if (this->world_.block_id_at(x, y, z, &block)
+			&& block == VOXEL_GENERATOR_LADDER_BLOCK)
+			on_ladder = true;
+	}
+	PlayerVitals::Input input = {};
+	input.delta_seconds = delta_seconds;
+	input.feet_y = feet_y;
+	input.on_ground = this->camera_.on_ground;
+	input.flying = this->camera_.flying;
+	input.feet_in_water = this->world_.block_id_at(x,
+			static_cast<int32_t>(std::floor(feet_y + 0.1)), z, &feet_block)
+		&& voxel_block_is_water_fluid(feet_block) == FT_TRUE;
+	input.eyes_in_water = this->world_.block_id_at(x,
+			static_cast<int32_t>(std::floor(this->camera_.y)), z, &eye_block)
+		&& voxel_block_is_water_fluid(eye_block) == FT_TRUE;
+	input.on_ladder = on_ladder;
+	input.hit_points = hit_points;
+	input.max_hit_points = PLAYER_INITIAL_HIT_POINTS;
+	const PlayerVitals::Result result = this->vitals_.update(input);
+	/* Armour does not soften falls or drowning in Minecraft. */
+	if (result.damage > 0)
+	{
+		this->player_character_.set_hit_points(
+			std::max(0, hit_points - result.damage));
+		this->game_audio_.player_hurt();
+	}
+	else if (result.healing > 0)
+		this->player_character_.set_hit_points(hit_points + result.healing);
+	if (this->player_character_.get_hit_points() <= 0)
+	{
+		this->dead_ = true;
+		this->dead_seconds_ = 0.0;
+	}
+}
+
+void GameSession::update_hotbar()
+{
+	/* Saves from before the 10-heart scale hold up to 100 points. */
+	if (this->player_character_.get_hit_points() > PLAYER_INITIAL_HIT_POINTS)
+		this->player_character_.set_hit_points(PLAYER_INITIAL_HIT_POINTS);
+	/* Debugging aid, inert unless FT_VOX_DEBUG_DROPS is set: on the first
+	 * frame, a row of items lies on the ground ahead, so dropped items and
+	 * picking them up can be checked without playing. */
+	/* Likewise FT_VOX_DEBUG_HEALTH=<points> sets the player's health once. */
+	if (!this->debug_drops_done_ && std::getenv("FT_VOX_DEBUG_HEALTH") != nullptr)
+	{
+		this->player_character_.set_hit_points(
+			std::atoi(std::getenv("FT_VOX_DEBUG_HEALTH")));
+		if (std::getenv("FT_VOX_DEBUG_DROPS") == nullptr)
+			this->debug_drops_done_ = true;
+	}
+	if (!this->debug_drops_done_ && std::getenv("FT_VOX_DEBUG_DROPS") != nullptr)
+	{
+		const uint32_t blocks[4] = {VOXEL_GENERATOR_STONE_BLOCK,
+			VOXEL_GENERATOR_GRASS_BLOCK, VOXEL_GENERATOR_RED_FLOWER_BLOCK,
+			VOXEL_GENERATOR_SAND_BLOCK};
+		double forward_x = 0.0;
+		double forward_y = 0.0;
+		double forward_z = 0.0;
+		PlayerController::camera_forward(this->camera_, &forward_x,
+			&forward_y, &forward_z);
+		const double length = std::hypot(forward_x, forward_z);
+		/* FT_VOX_DEBUG_DROPS=<blocks ahead>; under 1.5 they are picked up. */
+		double distance = std::atof(std::getenv("FT_VOX_DEBUG_DROPS"));
+		if (!(distance > 0.0))
+			distance = 3.0;
+		if (length > 1e-6)
+		{
+			forward_x /= length;
+			forward_z /= length;
+		}
+		for (int index = 0; index < 4; ++index)
+		{
+			MinecraftBlockItemRule rule = {};
+			ft_sharedptr<game_item> item;
+			uint64_t entity_id = 0U;
+			const double across = (static_cast<double>(index) - 1.5) * 0.7;
+			if (this->item_catalog_.resolve_block_item_rule(blocks[index], &rule)
+					!= FT_ERR_SUCCESS || rule.item_id <= 0
+				|| this->item_catalog_.create_item(rule.item_id, 1 + index * 7,
+					&item) != FT_ERR_SUCCESS)
+				continue ;
+			const double item_x = this->camera_.x + forward_x * distance + forward_z * across;
+			const double item_z = this->camera_.z + forward_z * distance - forward_x * across;
+			/* On top of the ground under that spot. */
+			double item_y = std::floor(this->camera_.y + 3.0);
+			while (item_y > this->camera_.y - 8.0
+				&& !this->world_.solid_block_at(
+					static_cast<int32_t>(std::floor(item_x)),
+					static_cast<int32_t>(item_y) - 1,
+					static_cast<int32_t>(std::floor(item_z))))
+				item_y -= 1.0;
+			(void)this->world_items_.spawn(item, item_x, item_y, item_z,
+				this->world_.current_tick, 0U, 0U, &entity_id);
+		}
+		this->debug_drops_done_ = true;
+	}
+	for (int slot = 0; slot < InventoryLayout::HOTBAR_SIZE; ++slot)
+		if (ft_dumb_control_was_pressed(static_cast<ft_dumb_control>(
+				FT_DUMB_CONTROL_SLOT_1 + slot)) == FT_TRUE)
+			this->hotbar_.select(slot);
+	this->sync_inventory_layout();
+	this->update_main_hand();
+	/* Right-click places the selected slot's block; a slot holding a tool,
+	 * food or nothing places nothing. */
+	uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
+	const int32_t item_id = this->hotbar_.selected_item();
+	if (item_id <= 0
+		|| this->item_catalog_.resolve_placed_block_item(item_id, &block_id)
+			!= FT_ERR_SUCCESS)
+		block_id = GAME_VOXEL_AIR_BLOCK;
+	this->selected_block_id_ = block_id;
+}
+
+std::map<int32_t, int32_t> GameSession::owned_item_totals() const
+{
+	std::map<int32_t, int32_t> totals;
+	game_inventory_snapshot snapshot = {};
+	ft_sharedptr<game_item> held;
+
+	if (this->player_character_.get_inventory().get_snapshot(snapshot)
+		== FT_ERR_SUCCESS)
+		for (const game_inventory_item_snapshot &item : snapshot.items)
+			if (item.item_id > 0 && item.stack_size > 0)
+				totals[item.item_id] += item.stack_size;
+	/* The item in the main hand stays in its hotbar slot, as in Minecraft:
+	 * the game equips whatever the selected slot holds. */
+	if (this->player_character_.read_equipped_item(EQUIP_WEAPON, held)
+			== FT_ERR_SUCCESS && held && held->get_item_id() > 0)
+		totals[held->get_item_id()] += 1;
+	return (totals);
+}
+
+void GameSession::sync_inventory_layout()
+{
+	uint64_t revision = 0U;
+	ft_sharedptr<game_item> held;
+	int32_t held_id = 0;
+
+	if (!this->hotbar_max_stack_set_)
+	{
+		const MinecraftItemCatalog *catalog = &this->item_catalog_;
+		this->hotbar_.set_max_stack([catalog](int32_t item_id) -> int32_t
+		{
+			MinecraftEquipmentRule equipment = {};
+			MinecraftContentItemRule content = {};
+			if (catalog->resolve_equipment_rule(item_id, &equipment)
+				== FT_ERR_SUCCESS)
+				return (1);
+			if (catalog->resolve_content_item_rule(item_id, &content)
+					== FT_ERR_SUCCESS && content.max_stack > 0)
+				return (content.max_stack);
+			return (64);
+		});
+		this->hotbar_max_stack_set_ = true;
+	}
+	if (this->player_character_.read_equipped_item(EQUIP_WEAPON, held)
+			== FT_ERR_SUCCESS && held)
+		held_id = held->get_item_id();
+	if (this->player_character_.get_inventory().get_revision(&revision)
+			!= FT_ERR_SUCCESS
+		|| (revision == this->hotbar_inventory_revision_
+			&& held_id == this->hotbar_held_item_))
+		return ;
+	this->hotbar_.sync(this->owned_item_totals());
+	this->hotbar_inventory_revision_ = revision;
+	this->hotbar_held_item_ = held_id;
+}
+
+int32_t GameSession::equip_item(int32_t item_id, uint32_t equipment_slot)
+{
+	const GameSessionSnapshotWriter snapshot_writer = {
+		&GameSession::save_snapshot_callback, this};
+	game_inventory_snapshot snapshot = {};
+	uint64_t revision = 0U;
+	uint64_t request_id = 0U;
+	int32_t inventory_slot = -1;
+	int32_t result = this->player_character_.get_inventory().get_snapshot(snapshot);
+
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	for (const game_inventory_item_snapshot &item : snapshot.items)
+		if (item.item_id == item_id && item.stack_size > 0)
+			inventory_slot = item.slot;
+	if (inventory_slot < 0)
+		return (FT_ERR_NOT_FOUND);
+	result = this->player_character_.get_inventory().get_revision(&revision);
+	if (result == FT_ERR_SUCCESS)
+		result = this->transaction_journal_.next_request_id(
+			WorldEquipmentLoadoutTransaction::journal_scope(), &request_id);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	return (WorldEquipmentLoadoutTransaction::equip(this->world_item_save_path_,
+		this->player_character_, this->item_catalog_, this->transaction_journal_,
+		request_id, inventory_slot, revision, equipment_slot, &snapshot_writer));
+}
+
+int32_t GameSession::unequip_item(uint32_t equipment_slot)
+{
+	const GameSessionSnapshotWriter snapshot_writer = {
+		&GameSession::save_snapshot_callback, this};
+	uint64_t revision = 0U;
+	uint64_t request_id = 0U;
+	int32_t result = this->player_character_.get_inventory().get_revision(&revision);
+
+	if (result == FT_ERR_SUCCESS)
+		result = this->transaction_journal_.next_request_id(
+			WorldEquipmentLoadoutTransaction::journal_scope(), &request_id);
+	if (result != FT_ERR_SUCCESS)
+		return (result);
+	return (WorldEquipmentLoadoutTransaction::unequip(this->world_item_save_path_,
+		this->player_character_, this->item_catalog_, this->transaction_journal_,
+		request_id, revision, equipment_slot, &snapshot_writer));
+}
+
+void GameSession::update_main_hand()
+{
+	/* Minecraft holds whatever the selected hotbar slot holds. Tools and
+	 * weapons only work here while equipped, so the selection equips them
+	 * and puts them back when another slot is chosen. */
+	const int32_t wanted = this->hotbar_.selected_item();
+	ft_sharedptr<game_item> held;
+	int32_t held_id = 0;
+	MinecraftEquipmentRule rule = {};
+
+	if (this->player_character_.read_equipped_item(EQUIP_WEAPON, held)
+			== FT_ERR_SUCCESS && held)
+		held_id = held->get_item_id();
+	const bool wanted_is_hand_item = wanted > 0
+		&& this->item_catalog_.resolve_equipment_rule(wanted, &rule) == FT_ERR_SUCCESS
+		&& rule.slot == MINECRAFT_EQUIPMENT_MAIN_HAND;
+	const int32_t target = wanted_is_hand_item ? wanted : 0;
+	if (target == held_id)
+		return ;
+	/* One attempt per change of selection, so a failing transaction does
+	 * not repeat every frame. */
+	const int64_t attempt = (static_cast<int64_t>(this->hotbar_.selected()) << 32)
+		| static_cast<uint32_t>(target);
+	if (attempt == this->main_hand_attempt_)
+		return ;
+	this->main_hand_attempt_ = attempt;
+	std::lock_guard<std::recursive_mutex> lock(this->item_instance_transaction_mutex_);
+	if (held_id != 0 && this->unequip_item(MINECRAFT_EQUIPMENT_MAIN_HAND)
+			!= FT_ERR_SUCCESS)
+		return ;
+	if (target != 0)
+		(void)this->equip_item(target, MINECRAFT_EQUIPMENT_MAIN_HAND);
+	this->sync_inventory_layout();
+}
+
+HudState GameSession::build_hud_state() const
+{
+	HudState state = {};
+
+	state.visible = this->active_;
+	state.selected = this->hotbar_.selected();
+	state.max_health = PLAYER_INITIAL_HIT_POINTS;
+	state.health = std::max(0, std::min(PLAYER_INITIAL_HIT_POINTS,
+		this->player_character_.get_hit_points()));
+	state.air = this->vitals_.air_bubbles();
+	state.dead = this->dead_;
+	for (int slot = 0; slot < HudState::SLOT_COUNT; ++slot)
+	{
+		HudSlot &out = state.slots[slot];
+		uint32_t block_id = GAME_VOXEL_AIR_BLOCK;
+
+		out.item_id = this->hotbar_.slot(slot).item_id;
+		out.count = this->hotbar_.slot(slot).count;
+		if (out.item_id > 0 && this->item_catalog_.resolve_display_block(
+				out.item_id, &block_id) == FT_ERR_SUCCESS)
+			out.block_id = block_id;
+	}
+	return (state);
+}
+
 void GameSession::update_camera_movement(double delta_seconds)
 {
 	CameraInput input = InputReader::read_camera_input(this->boost_enabled_);
@@ -13094,7 +13625,9 @@ void GameSession::update_camera_movement(double delta_seconds)
 	/* The boost key toggles fly mode. */
 	this->camera_.flying = this->boost_enabled_;
 	input.sprint = this->sprint_tracker_.update(input.forward_pressed,
-			input.move_forward, delta_seconds);
+			input.move_forward,
+			ft_dumb_control_is_down(FT_DUMB_CONTROL_SPRINT) == FT_TRUE,
+			delta_seconds);
 	const int32_t scope_error = RuntimeAnalytics::begin_scope(
 		RuntimeAnalyticsScope::PLAYER_MOTION);
 	PlayerController::update_player_vertical_motion(&this->camera_, input,
@@ -13211,7 +13744,7 @@ int32_t GameSession::try_place_selected_inventory_block(bool defer_write) noexce
 		&direction_y, &direction_z);
 	result = this->world_.raycast_edit_target(this->camera_.x,
 		this->camera_.y, this->camera_.z, direction_x, direction_y,
-		direction_z, 10.0, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+		direction_z, PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
 		&place_z, &hit_block_id);
 	if (result != FT_ERR_SUCCESS)
 		return (result);
@@ -13231,6 +13764,35 @@ int32_t GameSession::try_place_selected_inventory_block(bool defer_write) noexce
 		place_z, chunk->voxel_revision, defer_write));
 }
 
+int32_t GameSession::try_open_crafting_table() noexcept
+{
+	uint32_t hit_block_id = GAME_VOXEL_AIR_BLOCK;
+	int32_t hit_x = 0;
+	int32_t hit_y = 0;
+	int32_t hit_z = 0;
+	int32_t place_x = 0;
+	int32_t place_y = 0;
+	int32_t place_z = 0;
+	double direction_x = 0.0;
+	double direction_y = 0.0;
+	double direction_z = 0.0;
+
+	/* Sneaking places a block against the table instead, as in Minecraft. */
+	if (ft_dumb_control_is_down(FT_DUMB_CONTROL_SNEAK) == FT_TRUE)
+		return (FT_ERR_NOT_FOUND);
+	PlayerController::camera_forward(this->camera_, &direction_x,
+		&direction_y, &direction_z);
+	if (this->world_.raycast_edit_target(this->camera_.x, this->camera_.y,
+			this->camera_.z, direction_x, direction_y, direction_z,
+			PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+			&place_z, &hit_block_id) != FT_ERR_SUCCESS
+		|| hit_block_id != VOXEL_GENERATOR_WORKBENCH_BLOCK_ID)
+		return (FT_ERR_NOT_FOUND);
+	this->crafting_table_open_ = true;
+	this->open_inventory_requested_ = true;
+	return (FT_ERR_SUCCESS);
+}
+
 int32_t GameSession::try_toggle_target_trapdoor() noexcept
 {
 	uint32_t hit_block_id = GAME_VOXEL_AIR_BLOCK;
@@ -13247,7 +13809,7 @@ int32_t GameSession::try_toggle_target_trapdoor() noexcept
 		&direction_y, &direction_z);
 	const int32_t hit_result = this->world_.raycast_edit_target(this->camera_.x,
 		this->camera_.y, this->camera_.z, direction_x, direction_y,
-		direction_z, 10.0, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+		direction_z, PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
 		&place_z, &hit_block_id);
 	if (hit_result != FT_ERR_SUCCESS)
 		return (FT_ERR_NOT_FOUND);
@@ -13299,7 +13861,7 @@ int32_t GameSession::try_till_selected_soil(
 		&direction_y, &direction_z);
 	result = this->world_.raycast_edit_target(this->camera_.x,
 		this->camera_.y, this->camera_.z, direction_x, direction_y,
-		direction_z, 6.0, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
+		direction_z, PLAYER_BLOCK_REACH, &hit_x, &hit_y, &hit_z, &place_x, &place_y,
 		&place_z, &hit_block_id);
 	if (result == FT_ERR_NOT_FOUND)
 		return (FT_ERR_NOT_FOUND);
@@ -13418,8 +13980,9 @@ GameSession::Action GameSession::update(double delta_seconds,
 		return (nav);
 	}
 	const bool can_dispatch = !checkpoint_pending && !reserve_stream_frame;
+	/* The dead neither mine nor place. */
 	const bool primary_pressed = take_primary_press(this->pending_primary_presses_,
-		observed_primary_presses, can_dispatch);
+		observed_primary_presses, can_dispatch) && !this->dead_;
 	this->pending_secondary_press_ = this->pending_secondary_press_
 		|| ft_dumb_control_was_pressed(FT_DUMB_CONTROL_MOUSE_SECONDARY) == FT_TRUE;
 	if (freeze_gameplay)
@@ -13430,12 +13993,13 @@ GameSession::Action GameSession::update(double delta_seconds,
 		error_code_ = this->world_.publish_pending_remeshes();
 		if (error_code_ != FT_ERR_SUCCESS)
 			return (Action::FAILED);
-		this->update_camera_movement(delta_seconds);
+		if (!this->dead_)
+			this->update_camera_movement(delta_seconds);
 		this->tick_fps_counter(delta_seconds, strategy);
 		return (Action::CONTINUE);
 	}
 	const bool secondary_pressed = can_dispatch && !primary_pressed
-		&& std::exchange(this->pending_secondary_press_, false);
+		&& std::exchange(this->pending_secondary_press_, false) && !this->dead_;
 	world_result = tick_world(delta_seconds, strategy, primary_pressed,
 		secondary_pressed, checkpoint_pending || reserve_stream_frame);
 	if (world_result != Action::CONTINUE)
@@ -13446,6 +14010,20 @@ GameSession::Action GameSession::update(double delta_seconds,
 		this->trade_open_ = true;
 		return (Action::OPEN_TRADE);
 	}
+	if (!this->debug_open_done_ && std::getenv("FT_VOX_DEBUG_OPEN") != nullptr
+		&& (this->debug_open_delay_ += delta_seconds) > 6.0)
+	{
+		/* Debugging aid: FT_VOX_DEBUG_OPEN=inventory or =table opens that
+		 * screen once the world is up, so it can be captured. */
+		this->debug_open_done_ = true;
+		if (std::strcmp(std::getenv("FT_VOX_DEBUG_OPEN"), "pause") == 0)
+			return (Action::OPEN_SETTINGS);
+		this->crafting_table_open_ = std::strcmp(std::getenv("FT_VOX_DEBUG_OPEN"),
+			"table") == 0;
+		this->open_inventory_requested_ = true;
+	}
+	if (std::exchange(this->open_inventory_requested_, false))
+		return (Action::OPEN_INVENTORY);
 	return (Action::CONTINUE);
 }
 
@@ -13500,8 +14078,8 @@ void GameSession::build_render_debug(VoxelRenderer &renderer)
     render_debug_.camera_x = camera_.x;
     render_debug_.camera_y = camera_.y;
     render_debug_.camera_z = camera_.z;
-    render_debug_.camera_speed = camera_.speed;
-    render_debug_.boost_speed = camera_.speed * Camera::FLY_MULTIPLIER;
+    render_debug_.camera_speed = Camera::walk_speed();
+    render_debug_.boost_speed = Camera::walk_speed() * Camera::fly_multiplier();
     if (render_debug_frame_ == 1U || render_debug_frame_ % 30U == 0U)
     {
         cached_ram_mb_ = SystemMemoryInfo::resident_set_mb();
@@ -14223,7 +14801,11 @@ int32_t GameSession::recover_pending_farmland_tillings() noexcept
 int32_t GameSession::pickup_nearby_ground_items() noexcept
 {
 	static const uint64_t SINGLE_PLAYER_ACTOR_ID = 1U;
-	static const double PICKUP_QUERY_RADIUS = 1.5;
+	/* Minecraft collects items touching the player's body grown by about a
+	 * block: search around the middle of the body, not the eyes, or items
+	 * lying at the player's feet (1.6 below the eyes) are never picked up. */
+	static const double PICKUP_QUERY_RADIUS = 1.8;
+	static const double PICKUP_CENTRE_BELOW_EYES = 0.8;
 	std::lock_guard<std::recursive_mutex> item_transaction_lock(
 		this->item_instance_transaction_mutex_);
 	std::vector<WorldItemSnapshot> nearby_items;
@@ -14236,8 +14818,9 @@ int32_t GameSession::pickup_nearby_ground_items() noexcept
 		|| this->pending_block_result_checkpoint_)
 		return (FT_ERR_SUCCESS);
 	error_code = this->world_items_.query_nearby(this->camera_.x,
-		this->camera_.y, this->camera_.z, PICKUP_QUERY_RADIUS,
-		SINGLE_PLAYER_ACTOR_ID, this->world_.current_tick, &nearby_items);
+		this->camera_.y - PICKUP_CENTRE_BELOW_EYES, this->camera_.z,
+		PICKUP_QUERY_RADIUS, SINGLE_PLAYER_ACTOR_ID, this->world_.current_tick,
+		&nearby_items);
 	if (error_code != FT_ERR_SUCCESS || nearby_items.empty())
 		return (error_code);
 	uint64_t inventory_revision;
@@ -14304,6 +14887,7 @@ void GameSession::render(ApplicationWindow &window, VoxelRenderer &renderer,
         arm_pose.bow_held = bow_held_;
         arm_pose.bow_draw = static_cast<float>(bow_draw_.fraction());
         renderer.get_gpu_renderer()->set_arm_pose(arm_pose);
+        renderer.get_gpu_renderer()->set_hud(this->build_hud_state());
     }
     const bool debug_enabled = with_overlay
         && (Settings::instance().fps_overlay() || player_list_visible_

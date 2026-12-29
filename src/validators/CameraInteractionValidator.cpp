@@ -242,6 +242,38 @@ int CameraInteractionValidator::validate() const
 			|| block_id != VOXEL_GENERATOR_WATER_BLOCK_ID)
 			return (fail_validation("fluid source placement",
 				error_code == FT_ERR_SUCCESS ? FT_ERR_INVALID_STATE : error_code));
+		/* Minecraft: the ray goes through water to the block behind it, a
+		 * placed block replaces the water, and only an empty bucket stops at
+		 * the water itself. */
+		error_code = world.raycast_edit_target(camera.x, camera.y, camera.z,
+			direction_x, direction_y, direction_z, 10.0, &hit_x, &hit_y,
+			&hit_z, &place_x, &place_y, &place_z, &hit_id);
+		if (error_code != FT_ERR_SUCCESS || hit_y != world_y - 1
+			|| place_y != world_y || hit_id != support_id)
+			return (fail_validation("ray through water", FT_ERR_INVALID_STATE));
+		error_code = world.raycast_edit_target(camera.x, camera.y, camera.z,
+			direction_x, direction_y, direction_z, 10.0, &hit_x, &hit_y,
+			&hit_z, &place_x, &place_y, &place_z, &hit_id, true);
+		if (error_code != FT_ERR_SUCCESS || hit_y != world_y
+			|| hit_id != VOXEL_GENERATOR_WATER_BLOCK_ID)
+			return (fail_validation("bucket ray stops at water",
+				FT_ERR_INVALID_STATE));
+		error_code = world.replace_block_state_at(world_x, world_y, world_z,
+			VOXEL_GENERATOR_WATER_BLOCK_ID, test_block_id,
+			fluid_chunk->voxel_revision);
+		if (error_code != FT_ERR_SUCCESS
+			|| world.block_id_at(world_x, world_y, world_z, &block_id) == false
+			|| block_id != test_block_id)
+			return (fail_validation("block replaces water",
+				error_code == FT_ERR_SUCCESS ? FT_ERR_INVALID_STATE : error_code));
+		error_code = world.replace_block_state_at(world_x, world_y, world_z,
+			test_block_id, GAME_VOXEL_AIR_BLOCK, fluid_chunk->voxel_revision);
+		if (error_code == FT_ERR_SUCCESS)
+			error_code = world.replace_fluid_source_at(world_x, world_y,
+				world_z, GAME_VOXEL_AIR_BLOCK, VOXEL_GENERATOR_WATER_BLOCK_ID,
+				fluid_chunk->voxel_revision);
+		if (error_code != FT_ERR_SUCCESS)
+			return (fail_validation("water restored", error_code));
 		if (world.replace_fluid_source_at(world_x, world_y, world_z,
 				VOXEL_GENERATOR_WATER_BLOCK_ID, GAME_VOXEL_AIR_BLOCK,
 				fluid_revision) != FT_ERR_INVALID_STATE

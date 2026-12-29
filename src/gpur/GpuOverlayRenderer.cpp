@@ -45,6 +45,11 @@ bool GpuOverlayRenderer::initialize(GLuint sky_vao,
 	if (!load(_item_marker_shader, "item_marker.vert.glsl",
 			"item_marker.frag.glsl"))
 		return (false);
+	if (!load(_hud_shader, "hud_tex.vert.glsl", "overlay_tex.frag.glsl"))
+		return (false);
+	_u_hud_tl = _hud_shader.uniform("u_hud_ndc_tl");
+	_u_hud_br = _hud_shader.uniform("u_hud_ndc_br");
+	_u_hud_sampler = _hud_shader.uniform("u_overlay_sampler");
 	_u_overlay_color = _overlay_shader.uniform("u_overlay_color");
 	_u_overlay_sampler = _overlay_tex_shader.uniform("u_overlay_sampler");
 	_u_overlay_ndc_br = _overlay_tex_shader.uniform("u_overlay_ndc_br");
@@ -66,6 +71,14 @@ void GpuOverlayRenderer::destroy()
 	{
 		glDeleteTextures(1, &_menu_tex);
 		_menu_tex = 0;
+	}
+	for (int layer = 0; layer < HUD_LAYERS; ++layer)
+	{
+		if (_hud_tex[layer] != 0)
+			glDeleteTextures(1, &_hud_tex[layer]);
+		_hud_tex[layer] = 0;
+		_hud_w[layer] = 0;
+		_hud_h[layer] = 0;
 	}
 	_overlay_w = 0;
 	_overlay_h = 0;
@@ -236,6 +249,57 @@ void GpuOverlayRenderer::draw_overlay(int viewport_w, int viewport_h)
 	glDisable(GL_BLEND);
 	glEnable(GL_DEPTH_TEST);
 	glActiveTexture(GL_TEXTURE1);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glActiveTexture(GL_TEXTURE0);
+}
+
+void GpuOverlayRenderer::upload_hud(const uint32_t *argb, int w, int h,
+	int layer)
+{
+	if (argb == nullptr || w <= 0 || h <= 0 || layer < 0 || layer >= HUD_LAYERS)
+		return ;
+	const std::size_t count = static_cast<std::size_t>(w)
+		* static_cast<std::size_t>(h);
+	_hud_rgba.resize(count * 4U);
+	for (std::size_t index = 0; index < count; ++index)
+	{
+		const uint32_t pixel = argb[index];
+		_hud_rgba[index * 4U] = static_cast<uint8_t>((pixel >> 16U) & 0xFFU);
+		_hud_rgba[index * 4U + 1U] = static_cast<uint8_t>((pixel >> 8U) & 0xFFU);
+		_hud_rgba[index * 4U + 2U] = static_cast<uint8_t>(pixel & 0xFFU);
+		_hud_rgba[index * 4U + 3U] = static_cast<uint8_t>((pixel >> 24U) & 0xFFU);
+	}
+	upload_texture(_hud_tex[layer], _hud_w[layer], _hud_h[layer],
+		_hud_rgba.data(), w, h);
+}
+
+void GpuOverlayRenderer::draw_hud(int x, int y, int width, int height,
+	int viewport_w, int viewport_h, int layer)
+{
+	if (layer < 0 || layer >= HUD_LAYERS || _hud_tex[layer] == 0
+		|| viewport_w <= 0 || viewport_h <= 0)
+		return ;
+	const float left = static_cast<float>(x) * 2.0f
+		/ static_cast<float>(viewport_w) - 1.0f;
+	const float right = static_cast<float>(x + width) * 2.0f
+		/ static_cast<float>(viewport_w) - 1.0f;
+	const float top = 1.0f - static_cast<float>(y) * 2.0f
+		/ static_cast<float>(viewport_h);
+	const float bottom = 1.0f - static_cast<float>(y + height) * 2.0f
+		/ static_cast<float>(viewport_h);
+
+	_hud_shader.use();
+	glActiveTexture(GL_TEXTURE1);
+	glBindTexture(GL_TEXTURE_2D, _hud_tex[layer]);
+	glUniform1i(_u_hud_sampler, 1);
+	glUniform2f(_u_hud_tl, left, top);
+	glUniform2f(_u_hud_br, right, bottom);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glDisable(GL_DEPTH_TEST);
+	draw_fullscreen_quad();
+	glDisable(GL_BLEND);
+	glEnable(GL_DEPTH_TEST);
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glActiveTexture(GL_TEXTURE0);
 }

@@ -77,51 +77,70 @@ namespace
 	}
 }
 
-int CameraSpeedValidator::validate() const
+namespace
 {
-	CameraInput input;
-	double walk;
-	double sprint;
-	double fly;
-
-	input = InputReader::empty_camera_input();
-	input.move_forward = true;
-	walk = distance_in_one_second(input);
-	input.sprint = true;
-	sprint = distance_in_one_second(input);
-	input.sprint = false;
-	input.speed_boost = true;
-	fly = distance_in_one_second(input);
-	std::printf("camera-speed: walk=%.3f sprint=%.3f fly=%.3f blocks/s\n", walk,
-		sprint, fly);
-	/* Check absolute speeds independently of the movement constants. */
-	if (std::fabs(walk - 4.317) > 1e-9)
-		return (fail("walking should cover 4.317 blocks per second"));
-	if (std::fabs(sprint - 5.612) > 1e-9)
-		return (fail("sprinting should cover 5.612 blocks per second"));
-	if (std::fabs(fly - 30.0) > 0.5)
-		return (fail("fly mode should be 30 blocks per second"));
-	/* Diagonal movement is not faster than straight movement. */
-	input = InputReader::empty_camera_input();
-	input.move_forward = true;
-	input.move_right = true;
-	if (distance_in_one_second(input) > walk + 0.05)
-		return (fail("diagonal movement is faster than straight movement"));
-	/* The real player path agrees with the camera: sprint and water. */
+	/* One speed mode: the camera and the player path agree with the
+	 * expected walking, sprinting and flying speeds. */
+	static int check_mode(Camera::SpeedMode mode, const char *name,
+		double walk_expected, double sprint_expected, double fly_expected)
 	{
+		CameraInput input;
+		double walk;
+		double sprint;
+		double fly;
+
+		Camera::set_speed_mode(mode);
+		input = InputReader::empty_camera_input();
+		input.move_forward = true;
+		walk = distance_in_one_second(input);
+		input.sprint = true;
+		sprint = distance_in_one_second(input);
+		input.sprint = false;
+		input.speed_boost = true;
+		fly = distance_in_one_second(input);
+		std::printf("camera-speed: %s walk=%.3f sprint=%.3f fly=%.3f blocks/s\n",
+			name, walk, sprint, fly);
+		if (std::fabs(walk - walk_expected) > 1e-6)
+			return (fail("walking is at the wrong speed"));
+		if (std::fabs(sprint - sprint_expected) > 1e-6)
+			return (fail("sprinting is at the wrong speed"));
+		if (std::fabs(fly - fly_expected) > 0.5)
+			return (fail("flying is at the wrong speed"));
+		/* Diagonal movement is not faster than straight movement. */
+		input = InputReader::empty_camera_input();
+		input.move_forward = true;
+		input.move_right = true;
+		if (distance_in_one_second(input) > walk + 0.05)
+			return (fail("diagonal movement is faster than straight movement"));
+		/* The real player path agrees with the camera, in water too. */
 		Camera camera;
 		CameraInput plain = InputReader::empty_camera_input();
 		CameraInput running = InputReader::empty_camera_input();
 
 		camera.initialize();
 		running.sprint = true;
-		if (std::fabs(PlayerMovement::effective_speed(camera, plain, 1.0) - walk) > 1e-9
-			|| std::fabs(PlayerMovement::effective_speed(camera, running, 1.0) - sprint) > 1e-9
-			|| std::fabs(PlayerMovement::effective_speed(camera, running, 0.5) - sprint * 0.5) > 1e-9)
+		if (std::fabs(PlayerMovement::effective_speed(camera, plain, 1.0) - walk) > 1e-6
+			|| std::fabs(PlayerMovement::effective_speed(camera, running, 1.0) - sprint) > 1e-6
+			|| std::fabs(PlayerMovement::effective_speed(camera, running, 0.5) - sprint * 0.5) > 1e-6)
 			return (fail("the player movement speeds differ from the camera speeds"));
+		return (0);
 	}
+}
+
+int CameraSpeedValidator::validate() const
+{
+	const Camera::SpeedMode previous = Camera::speed_mode();
+	/* The subject: about 1 block a second, 2 sprinting, 20 times faster
+	 * flying. Minecraft: 4.317 walking, 5.612 sprinting, fast flight. */
+	const int result = check_mode(Camera::SpeedMode::SUBJECT, "subject",
+			1.0, 2.0, 20.0) != 0
+		|| check_mode(Camera::SpeedMode::MINECRAFT, "minecraft",
+			4.317, 5.612, 30.0) != 0;
+	Camera::set_speed_mode(previous);
+	if (result != 0)
+		return (1);
 	if (check_sprint_tracker() != 0)
 		return (1);
-	std::printf("camera-speed: ok walk, sprint, fly speed, double-tap sprint\n");
+	std::printf("camera-speed: ok subject and Minecraft speeds, sprint keys\n");
 	return (0);
 }

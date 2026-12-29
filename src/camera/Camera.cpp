@@ -7,14 +7,15 @@ const double Camera::PITCH_LIMIT = 1.5533430342749532;
 const double Camera::INV_SQRT_2 = 0.7071067811865475;
 
 Camera::Camera() : x(0.0), y(0.0), z(0.0), yaw(0.0), pitch(0.0), speed(0.0),
-	vertical_velocity(0.0), on_ground(false), flying(false)
+	vertical_velocity(0.0), on_ground(false), flying(false),
+	against_wall(false)
 {
 	this->initialize();
 }
 
 Camera::Camera(const Camera &other) : x(0.0), y(0.0), z(0.0), yaw(0.0),
 	pitch(0.0), speed(0.0), vertical_velocity(0.0), on_ground(false),
-	flying(false)
+	flying(false), against_wall(false)
 {
 	*this = other;
 }
@@ -36,6 +37,7 @@ Camera &Camera::operator=(const Camera &other)
 		this->vertical_velocity = other.vertical_velocity;
 		this->on_ground = other.on_ground;
 		this->flying = other.flying;
+		this->against_wall = other.against_wall;
 	}
 	return (*this);
 }
@@ -65,10 +67,11 @@ void Camera::initialize()
 	this->z = 0.0;
 	this->yaw = 0.0;
 	this->pitch = 0.0;
-	this->speed = WALK_SPEED;
+	this->speed = walk_speed();
 	this->vertical_velocity = 0.0;
 	this->on_ground = false;
 	this->flying = false;
+	this->against_wall = false;
 }
 
 #ifdef DEBUG
@@ -149,11 +152,11 @@ void Camera::apply_movement(const CameraInput &input, double delta_seconds)
 		local_x *= INV_SQRT_2;
 		local_z *= INV_SQRT_2;
 	}
-	current_speed = this->speed;
+	current_speed = walk_speed();
 	if (input.speed_boost)
-		current_speed *= FLY_MULTIPLIER;
+		current_speed *= fly_multiplier();
 	else if (input.sprint)
-		current_speed *= SPRINT_MULTIPLIER;
+		current_speed *= sprint_multiplier();
 	distance = current_speed * delta_seconds;
 	yaw_cos = std::cos(this->yaw);
 	yaw_sin = std::sin(this->yaw);
@@ -167,4 +170,37 @@ void Camera::update(const CameraInput &input, double delta_seconds)
 		return ;
 	this->update_orientation(input, delta_seconds);
 	this->apply_movement(input, delta_seconds);
+}
+
+namespace
+{
+	Camera::SpeedMode g_speed_mode = Camera::SpeedMode::SUBJECT;
+}
+
+void Camera::set_speed_mode(SpeedMode mode)
+{
+	g_speed_mode = mode;
+}
+
+Camera::SpeedMode Camera::speed_mode()
+{
+	return (g_speed_mode);
+}
+
+double Camera::walk_speed()
+{
+	return (g_speed_mode == SpeedMode::MINECRAFT ? MINECRAFT_WALK_SPEED
+		: SUBJECT_WALK_SPEED);
+}
+
+double Camera::sprint_multiplier()
+{
+	return (g_speed_mode == SpeedMode::MINECRAFT ? MINECRAFT_SPRINT_MULTIPLIER
+		: SUBJECT_SPRINT_MULTIPLIER);
+}
+
+double Camera::fly_multiplier()
+{
+	return (g_speed_mode == SpeedMode::MINECRAFT ? MINECRAFT_FLY_MULTIPLIER
+		: SUBJECT_FLY_MULTIPLIER);
 }

@@ -220,6 +220,94 @@ namespace
 		return (FT_ERR_SUCCESS);
 	}
 
+	/* Minecraft: everything but bedrock breaks by hand. Stone needs a
+	 * pickaxe to drop anything; a log drops without an axe. */
+	static int32_t validate_hand_mining(World &world, int32_t x, int32_t y,
+		int32_t z) noexcept
+	{
+		MinecraftItemCatalog catalog;
+		WorldItemStore items;
+		GameTransactionJournal journal;
+		game_inventory inventory;
+		int checkpoint_context = 0;
+		const GameSessionSnapshotWriter writer = {
+			[](void *) noexcept -> int32_t { return (FT_ERR_SUCCESS); },
+			&checkpoint_context,
+			[](void *) noexcept -> int32_t { return (FT_ERR_SUCCESS); }};
+		const uint32_t blocks[3] = {VOXEL_GENERATOR_STONE_BLOCK,
+			VOXEL_GENERATOR_OAK_LOG_BLOCK, VOXEL_GENERATOR_BEDROCK_BLOCK};
+		int32_t result = catalog.initialize();
+		if (result == FT_ERR_SUCCESS)
+			result = items.initialize();
+		if (result == FT_ERR_SUCCESS)
+			result = journal.initialize();
+		if (result == FT_ERR_SUCCESS)
+			result = inventory.initialize(36, 0);
+		Camera camera;
+		camera.initialize();
+		camera.x = static_cast<double>(x) + 0.5;
+		camera.y = static_cast<double>(y) + 2.5;
+		camera.z = static_cast<double>(z) + 0.5;
+		camera.yaw = 0.0;
+		camera.pitch = -1.5707963267948966;
+		for (int index = 0; index < 3 && result == FT_ERR_SUCCESS; ++index)
+		{
+			uint32_t after = GAME_VOXEL_AIR_BLOCK;
+			std::vector<WorldItemSnapshot> nearby;
+			std::vector<WorldItemSnapshot> earlier;
+			(void)items.query_nearby(x + 0.5, y + 0.5, z + 0.5, 1.5, 7U, 3U,
+				&earlier);
+			if (index < 2)
+				result = world.place_block_at(x, y, z, blocks[index]);
+			else
+			{
+				/* Bedrock cannot be placed; write it in directly. */
+				const WorldChunk *chunk = world.find_chunk(
+					WorldCoordinates::floor_divide(x, GAME_VOXEL_CHUNK_WIDTH),
+					WorldCoordinates::floor_divide(z, GAME_VOXEL_CHUNK_DEPTH));
+				result = chunk == nullptr ? FT_ERR_NOT_FOUND
+					: world.replace_block_state_at(x, y, z, GAME_VOXEL_AIR_BLOCK,
+						blocks[index], chunk->voxel_revision);
+			}
+			if (result == FT_ERR_SUCCESS)
+				result = BlockInteractor::try_delete_target_block(&world, camera,
+					catalog, items, journal, &writer, "hand-mining-fixture", 7U,
+					3U, &inventory);
+			if (result == FT_ERR_SUCCESS)
+				result = items.query_nearby(x + 0.5, y + 0.5, z + 0.5, 1.5, 7U,
+					3U, &nearby);
+			if (result != FT_ERR_SUCCESS || !world.block_id_at(x, y, z, &after))
+			{
+				std::fprintf(stderr, "block-edit: hand mining block=%u error=%d\n",
+					blocks[index], result);
+				return (result != FT_ERR_SUCCESS ? result : FT_ERR_INVALID_STATE);
+			}
+			const bool bedrock = index == 2;
+			const bool dropped = nearby.size() > earlier.size();
+			if ((after == GAME_VOXEL_AIR_BLOCK) == bedrock
+				|| dropped != (index == 1))
+			{
+				std::fprintf(stderr, "block-edit: hand mining block=%u after=%u "
+					"drops=%zu\n", blocks[index], after, nearby.size());
+				return (FT_ERR_INVALID_STATE);
+			}
+		}
+		if (result == FT_ERR_SUCCESS)
+		{
+			const WorldChunk *chunk = world.find_chunk(
+				WorldCoordinates::floor_divide(x, GAME_VOXEL_CHUNK_WIDTH),
+				WorldCoordinates::floor_divide(z, GAME_VOXEL_CHUNK_DEPTH));
+			if (chunk != nullptr)
+				(void)world.replace_block_state_at(x, y, z,
+					VOXEL_GENERATOR_BEDROCK_BLOCK, GAME_VOXEL_AIR_BLOCK,
+					chunk->voxel_revision);
+		}
+		if (result == FT_ERR_SUCCESS)
+			std::printf("block-edit: by hand stone breaks without a drop, "
+				"logs drop, bedrock stays\n");
+		return (result);
+	}
+
 	static int32_t validate_deferred_mining_action(World &world, int32_t x,
 		int32_t y, int32_t z) noexcept
 	{
@@ -3638,7 +3726,9 @@ int32_t BlockEditValidator::validate_occupied_placement()
 	const int32_t initial_count = inventory.count_item(rule.item_id);
 	session->selected_block_id_ = dirt;
 	session->camera_.x = 4.5;
-	session->camera_.y = support_y + 6.0;
+	session->camera_.y = support_y + 4.7; /* within the 4.5-block reach */
+	/* Hover in place while both placements are saved. */
+	session->boost_enabled_ = true;
 	session->camera_.z = 4.5;
 	session->camera_.pitch = -std::acos(0.0);
 	session->camera_.vertical_velocity = 0.0;
@@ -3698,9 +3788,22 @@ int32_t BlockEditValidator::validate_occupied_placement()
 				|| actual != GAME_VOXEL_AIR_BLOCK
 				|| inventory.count_item(rule.item_id) != initial_count - height + 1
 				|| !world.is_chunk_protected(0, 0)))
+		{
+			std::fprintf(stderr, "block-edit: placement %d pending=%d y=%d "
+				"want=%d count=%d\n", height, session->pending_placement_ ? 1 : 0,
+				session->pending_placement_ ? session->pending_placement_->y : -1,
+				support_y + height, inventory.count_item(rule.item_id));
 			error = FT_ERR_INVALID_STATE;
+		}
 		if (height == 1)
+		{
+			/* The player fell while the first block was saved; aim from
+			 * the same spot again, within reach and clear of the block. */
+			session->camera_.y = support_y + 4.7;
+			session->camera_.vertical_velocity = 0.0;
+			session->sync_player_character_location();
 			session->pending_secondary_press_ = true;
+		}
 	}
 	if (error == FT_ERR_SUCCESS && checkpoint_frames < 2U)
 		error = FT_ERR_INVALID_STATE;
@@ -3720,7 +3823,16 @@ int32_t BlockEditValidator::validate_occupied_placement()
 		if (session->pending_placement_ || inventory.count_item(rule.item_id) != initial_count - 2
 			|| !world.block_id_at(4, support_y + 1, 4, &actual) || actual != dirt
 			|| !world.block_id_at(4, support_y + 2, 4, &actual) || actual != dirt)
+		{
+			uint32_t first = 0U;
+			uint32_t second = 0U;
+			(void)world.block_id_at(4, support_y + 1, 4, &first);
+			(void)world.block_id_at(4, support_y + 2, 4, &second);
+			std::fprintf(stderr, "block-edit: after reopen pending=%d count=%d/%d "
+				"blocks=%u,%u\n", session->pending_placement_ ? 1 : 0,
+				inventory.count_item(rule.item_id), initial_count - 2, first, second);
 			error = FT_ERR_INVALID_STATE;
+		}
 		const int32_t stopped = session->stop();
 		if (error == FT_ERR_SUCCESS)
 			error = stopped;
@@ -4163,6 +4275,11 @@ int BlockEditValidator::validate() const
 	{
 		world.destroy();
 		return (1);
+	}
+	if (validate_hand_mining(world, edit_x, edit_y, edit_z) != FT_ERR_SUCCESS)
+	{
+		world.destroy();
+		return (ApplicationError::fail("block-edit hand mining", 1));
 	}
 
 	world.destroy();

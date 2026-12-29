@@ -1403,11 +1403,12 @@ int32_t World::raycast_edit_target(double origin_x, double origin_y,
 	double origin_z, double direction_x, double direction_y, double direction_z,
 	double max_distance, int32_t *hit_block_x, int32_t *hit_block_y,
 	int32_t *hit_block_z, int32_t *place_block_x, int32_t *place_block_y,
-	int32_t *place_block_z, uint32_t *hit_block_id) const
+	int32_t *place_block_z, uint32_t *hit_block_id,
+	bool stop_at_fluid_sources) const
 {
 	std::shared_lock<std::shared_mutex> read_lock(this->world_data_mutex_);
 	return (WorldRaycaster::raycast_edit_target(*this, origin_x, origin_y,
 			origin_z, direction_x, direction_y, direction_z, max_distance,
 			hit_block_x, hit_block_y, hit_block_z, place_block_x, place_block_y,
-			place_block_z, hit_block_id));
+			place_block_z, hit_block_id, stop_at_fluid_sources));
 }

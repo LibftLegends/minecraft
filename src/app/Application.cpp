@@ -1,5 +1,7 @@
 #include "../../src/app/Application.hpp"
 #include "../../src/diagnostics/FrameProfiler.hpp"
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <memory>
 #include <new>
@@ -316,6 +318,15 @@ int Application::run_game(ApplicationOptions &options,
 			launch_settings) != 0)
 		return (1);
 	menu_ctl.show_main_menu();
+	{
+		/* Debugging aid: FT_VOX_DEBUG_MENU=settings or =credits opens that
+		 * screen from the start, so it can be captured. */
+		const char *debug_menu = std::getenv("FT_VOX_DEBUG_MENU");
+		if (debug_menu != nullptr && std::strcmp(debug_menu, "settings") == 0)
+			menu_ctl.show_settings();
+		else if (debug_menu != nullptr && std::strcmp(debug_menu, "credits") == 0)
+			menu_ctl.show_credits();
+	}
 	if (options.auto_start)
 		menu_ctl.request_start("");
 	run_game_loop(window, menu_ctl, *game_session, renderer, strategy);

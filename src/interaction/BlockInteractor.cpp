@@ -117,7 +117,7 @@ int32_t BlockInteractor::try_delete_target_block(World *world,
 	BlockInteractor::get_camera_direction(camera, dx, dy, dz);
 	uint32_t hit_block_id = GAME_VOXEL_AIR_BLOCK;
 	if (world->raycast_edit_target(camera.x, camera.y, camera.z, dx, dy, dz,
-			10.0, &bx, &by, &bz, &place_x, &place_y, &place_z,
+			BLOCK_REACH, &bx, &by, &bz, &place_x, &place_y, &place_z,
 			&hit_block_id) != FT_ERR_SUCCESS)
 		return (FT_ERR_SUCCESS);
 	const int32_t chunk_x = WorldCoordinates::floor_divide(bx,
@@ -129,10 +129,15 @@ int32_t BlockInteractor::try_delete_target_block(World *world,
 	if (!world->block_id_at(bx, by, bz, &block_id)
 		|| voxel_block_is_breakable(block_id) == FT_FALSE)
 		return (FT_ERR_SUCCESS);
-	error_code = catalog.resolve_block_mining_requirement(block_id,
-		&required_class, &required_power);
-	if (error_code != FT_ERR_SUCCESS)
-		return (error_code);
+	/* As in Minecraft, every block but bedrock breaks, by hand if need
+	 * be. A block that needs a pickaxe drops nothing without a good enough
+	 * one; logs and the rest drop either way. The right tool wears down. */
+	if (catalog.resolve_block_mining_requirement(block_id, &required_class,
+			&required_power) != FT_ERR_SUCCESS)
+	{
+		required_class = MINECRAFT_MINING_TOOL_NONE;
+		required_power = 0U;
+	}
 	if ((inventory != nullptr || character != nullptr)
 		&& required_class != MINECRAFT_MINING_TOOL_NONE)
 	{
@@ -232,17 +237,21 @@ int32_t BlockInteractor::try_delete_target_block(World *world,
 					best_rule = candidate_rule;
 				}
 			}
-			if (tool_slot < 0)
-				return (FT_ERR_PERMISSION_DENIED);
-			inventory_revision = snapshot.revision;
+			if (tool_slot >= 0)
+				inventory_revision = snapshot.revision;
 		}
+		/* No suitable tool: break by hand. */
+		if (error_code == FT_ERR_PERMISSION_DENIED)
+			error_code = FT_ERR_SUCCESS;
 		if (error_code != FT_ERR_SUCCESS)
 			return (error_code);
 	}
+	const bool harvested = required_class != MINECRAFT_MINING_TOOL_PICKAXE
+		|| tool_slot != -1 || (inventory == nullptr && character == nullptr);
 	error_code = catalog.resolve_block_item_rule(block_id, &rule);
 	if (error_code == FT_ERR_NOT_FOUND)
-		return (FT_ERR_INVALID_STATE);
-	if (error_code != FT_ERR_SUCCESS)
+		rule.policy = MINECRAFT_BLOCK_ACQUISITION_NONE;
+	else if (error_code != FT_ERR_SUCCESS)
 		return (error_code);
 	if (block_id == VOXEL_GENERATOR_WHEAT_CROP_MATURE_BLOCK_ID)
 		bonus_item_id = MinecraftItemCatalog::SEEDS_ITEM_ID;
@@ -255,8 +264,8 @@ int32_t BlockInteractor::try_delete_target_block(World *world,
 		else if (drop_error != FT_ERR_NOT_FOUND)
 			return (drop_error);
 	}
-	if (rule.policy == MINECRAFT_BLOCK_ACQUISITION_SELF_ITEM
-		|| rule.policy == MINECRAFT_BLOCK_ACQUISITION_OTHER_ITEM)
+	if (harvested && (rule.policy == MINECRAFT_BLOCK_ACQUISITION_SELF_ITEM
+		|| rule.policy == MINECRAFT_BLOCK_ACQUISITION_OTHER_ITEM))
 	{
 		drops[drop_count++] = {rule.item_id, 1};
 		if (bonus_item_id > 0)
@@ -296,7 +305,7 @@ int32_t BlockInteractor::try_pick_target_block(const World *world,
 	get_camera_direction(camera, dx, dy, dz);
 	int32_t hx, hy, hz, px, py, pz;
 	if (world->raycast_edit_target(camera.x, camera.y, camera.z, dx, dy, dz,
-			10.0, &hx, &hy, &hz, &px, &py, &pz, &hit_id) != FT_ERR_SUCCESS)
+			BLOCK_REACH, &hx, &hy, &hz, &px, &py, &pz, &hit_id) != FT_ERR_SUCCESS)
 		return (FT_ERR_SUCCESS);
 	const int32_t hit_chunk_x = WorldCoordinates::floor_divide(hx,
 		GAME_VOXEL_CHUNK_WIDTH);
@@ -330,7 +339,7 @@ int32_t BlockInteractor::try_place_selected_block(World *world,
 	get_camera_direction(camera, dx, dy, dz);
 	int32_t hx, hy, hz, px, py, pz;
 	if (world->raycast_edit_target(camera.x, camera.y, camera.z, dx, dy, dz,
-			10.0, &hx, &hy, &hz, &px, &py, &pz, &hit_id) != FT_ERR_SUCCESS)
+			BLOCK_REACH, &hx, &hy, &hz, &px, &py, &pz, &hit_id) != FT_ERR_SUCCESS)
 		return (FT_ERR_SUCCESS);
 	const int32_t chunk_x = WorldCoordinates::floor_divide(px,
 		GAME_VOXEL_CHUNK_WIDTH);

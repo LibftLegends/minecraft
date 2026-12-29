@@ -11,6 +11,8 @@
 # include "../../src/world/World.hpp"
 # include "../ft_vox.hpp"
 # include <string>
+# include <memory>
+# include <unordered_map>
 # include <vector>
 
 /*
@@ -44,6 +46,23 @@ class GpuEntityRenderer
 	GLint _u_fog_range = -1;
 	std::size_t _capacity_bytes;
 	std::vector<EntityModelVertex> _vertices;
+	/* Health seen last frame and when each creature was last hurt, to tint
+	 * it red for HURT_SECONDS after any damage. */
+	struct HurtTrack
+	{
+		int32_t health;
+		double hurt_at;
+		bool seen;
+	};
+	static constexpr double HURT_SECONDS = 0.4;
+	std::unordered_map<uint32_t, HurtTrack> _hurt;
+	/* Items lying in the world, drawn as small spinning blocks. */
+	static constexpr double DROPPED_ITEM_RADIUS = 32.0;
+	std::unique_ptr<class MinecraftItemCatalog> _item_catalog;
+	/* Item icons for items drawn as sprites, by item id. */
+	std::unordered_map<int32_t, std::vector<uint32_t>> _item_icons;
+	void build_dropped_items(const Camera &camera, const World &world,
+		const WorldItemRenderQuery *drops, double time_seconds);
 };
 
 #endif

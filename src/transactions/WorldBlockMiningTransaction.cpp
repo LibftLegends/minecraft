@@ -240,7 +240,10 @@ namespace
 		bool override_changed = false;
 		int32_t policy_result = catalog.resolve_block_item_rule(original,
 			&acquisition_rule);
-		if (policy_result != FT_ERR_SUCCESS)
+		/* A block without a drop rule still breaks; it just drops nothing. */
+		if (policy_result == FT_ERR_NOT_FOUND)
+			acquisition_rule.policy = MINECRAFT_BLOCK_ACQUISITION_NONE;
+		else if (policy_result != FT_ERR_SUCCESS)
 			return (policy_result);
 		if (acquisition_rule.policy
 				== MINECRAFT_BLOCK_ACQUISITION_ADMIN_ONLY

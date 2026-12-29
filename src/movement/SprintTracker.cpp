@@ -52,6 +52,14 @@ bool SprintTracker::update(bool forward_pressed, bool forward_held,
 	return (_sprinting);
 }
 
+bool SprintTracker::update(bool forward_pressed, bool forward_held,
+	bool sprint_key_held, double delta_seconds)
+{
+	if (sprint_key_held && forward_held)
+		_sprinting = true;
+	return (this->update(forward_pressed, forward_held, delta_seconds));
+}
+
 bool SprintTracker::sprinting() const
 {
 	return (_sprinting);

@@ -3,17 +3,23 @@
 
 # include "../../src/menu/MenuController.hpp"
 # include "../../src/menu/MenuScene.hpp"
-# include "../../src/settings/Settings.hpp"
+# include "../../src/menu/OptionsPanel.hpp"
 
+/*
+ * Minecraft's Game Menu, opened with Esc in a world: Back to Game,
+ * Options... and Save and Quit to Title over the dimmed world. Options...
+ * opens the same Options screen as the title screen; Done or Esc comes
+ * back here, and Esc here returns to the game.
+ */
 class InGameSettingsScene : public MenuScene
 {
   public:
-	struct					Layout
+	enum Button
 	{
-		static const int	W;
-		static const int	H;
-		static const int	X;
-		static const int	Y;
+		BACK_TO_GAME,
+		OPTIONS,
+		SAVE_AND_QUIT,
+		BUTTON_COUNT
 	};
 
 	InGameSettingsScene();
@@ -21,14 +27,16 @@ class InGameSettingsScene : public MenuScene
 	~InGameSettingsScene() override;
 	InGameSettingsScene &operator=(const InGameSettingsScene &other);
 
+	void on_enter() override;
 	void update(const MenuCanvas::MenuInput &in, MenuController &ctl) override;
 	void render(MenuCanvas &c) const override;
+	static void button_rect(int index, int *x, int *y, int *w);
+	bool showing_options() const;
 
   private:
-	void render_fps_toggle(MenuCanvas &c, const Settings &s) const;
-	void render_render_distance(MenuCanvas &c, const Settings &s) const;
-	void render_keyboard(MenuCanvas &c, const Settings &s) const;
-	void render_buttons(MenuCanvas &c) const;
+	bool options_;
+	OptionsPanel panel_;
+	MenuCanvas::MenuInput input_;
 };
 
 #endif

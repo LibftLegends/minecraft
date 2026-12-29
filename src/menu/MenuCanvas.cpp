@@ -95,6 +95,16 @@ void MenuCanvas::draw_text(int x, int y, const char *text, int /*scale*/,
 		fr.draw_text(pixels_.data(), W, H, x, y, text, color);
 }
 
+void MenuCanvas::draw_text_sized(int x, int y, const char *text,
+	float pixel_height, uint32_t color)
+{
+	if (!text)
+		return ;
+	FontRenderer &fr = FontRenderer::instance();
+	if (fr.is_loaded())
+		fr.draw_text(pixels_.data(), W, H, x, y, text, color, pixel_height);
+}
+
 void MenuCanvas::draw_text_centered(int cx, int y, const char *text, int
 	/*scale*/, uint32_t color)
 {

@@ -85,13 +85,10 @@ void VoxelRenderer::render_gpu_overlay(const RenderDebug *debug,
 		_gpu_debug_overlay_valid = true;
 		debug_overlay_changed = true;
 	}
-	GpuOverlayRenderer::ItemMarker markers[GpuOverlayRenderer::MAX_ITEM_MARKERS];
-	const int32_t marker_scope = RuntimeAnalytics::begin_scope(
-		RuntimeAnalyticsScope::GPU_ITEM_MARKERS);
-	const std::size_t marker_count = this->collect_world_item_markers(OVERLAY_W,
-		OVERLAY_H, camera, world, markers);
-	if (marker_scope == FT_ERR_SUCCESS)
-		(void)RuntimeAnalytics::end_scope();
+	/* Items on the ground are drawn in the world as small blocks by the
+	 * entity pass; the flat markers remain for the software renderer. */
+	(void)camera;
+	(void)world;
 	if (debug_overlay_changed)
 	{
 		const int32_t transfer_scope = RuntimeAnalytics::begin_scope(
@@ -103,13 +100,11 @@ void VoxelRenderer::render_gpu_overlay(const RenderDebug *debug,
 		if (transfer_scope == FT_ERR_SUCCESS)
 			(void)RuntimeAnalytics::end_scope();
 	}
-	if (_gpu_debug_overlay_valid || marker_count != 0U)
+	if (_gpu_debug_overlay_valid)
 	{
 		const int32_t draw_scope = RuntimeAnalytics::begin_scope(
 			RuntimeAnalyticsScope::GPU_OVERLAY_DRAW);
-		if (_gpu_debug_overlay_valid)
-			this->gpu.draw_overlay();
-		this->gpu.draw_item_markers(markers, marker_count, OVERLAY_W, OVERLAY_H);
+		this->gpu.draw_overlay();
 		if (draw_scope == FT_ERR_SUCCESS)
 			(void)RuntimeAnalytics::end_scope();
 	}
@@ -359,7 +354,9 @@ void VoxelRenderer::render_world_gpu(const Camera &camera, const World &world,
 	 * light blue wash on top completes it. */
 	if (GpuWorldRenderer::is_underwater(camera, world))
 		this->gpu.draw_tint(0.05f, 0.35f, 0.75f, 0.18f);
+	this->gpu.draw_hud();
 	render_gpu_overlay(debug, camera, world);
+	this->gpu.capture_debug_frame();
 	analytics_error = RuntimeAnalytics::end_scope();
 	if (analytics_error != FT_ERR_SUCCESS)
 		std::fprintf(stderr, "Analytics: GPU render scope end failed (%d)\n",

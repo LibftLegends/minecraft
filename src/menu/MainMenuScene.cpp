@@ -1,100 +1,119 @@
 #include "../../src/menu/MainMenuScene.hpp"
+#include "../../src/menu/MenuWidgets.hpp"
 
-const int MainMenuScene::Layout::BTN_W = 280;
-const int MainMenuScene::Layout::BTN_H = 44;
-const int MainMenuScene::Layout::BTN_X = (MenuCanvas::W - BTN_W) / 2;
-const int MainMenuScene::Layout::BTN_Y0 = 210;
-const int MainMenuScene::Layout::BTN_STRIDE = BTN_H + 12 + MenuCanvas::LINE_GAP;
-
-const char *MainMenuScene::BTN_LABELS[4] = {"START", "SETTINGS", "CREDITS",
-	"EXIT"};
-
-MainMenuScene::MainMenuScene() : MenuScene(), selected_(0)
+MainMenuScene::MainMenuScene() : MenuScene(), selected_(-1), input_()
 {
+	input_.mouse_x = -1;
+	input_.mouse_y = -1;
 }
-MainMenuScene::MainMenuScene(const MainMenuScene &other) : MenuScene(),
-	selected_(other.selected_)
+
+MainMenuScene::MainMenuScene(const MainMenuScene &other) : MainMenuScene()
 {
+	selected_ = other.selected_;
 }
+
 MainMenuScene::~MainMenuScene()
 {
 }
+
 MainMenuScene &MainMenuScene::operator=(const MainMenuScene &other)
 {
-	(void)other;
+	selected_ = other.selected_;
 	return (*this);
 }
 
-void MainMenuScene::handle_button_action(int index, MenuController &ctl)
+void MainMenuScene::button_rect(int index, int *x, int *y, int *w)
 {
-	switch (index)
+	using namespace MenuWidgets;
+	/* Minecraft places the first button a quarter down plus 48 GUI pixels,
+	 * then one every 24; the last row sits 12 lower. */
+	const int top = MenuCanvas::H / 4 + 48 * GUI;
+	const int left = (MenuCanvas::W - BUTTON_W) / 2;
+
+	*w = BUTTON_W;
+	*x = left;
+	if (index <= CREDITS)
+		*y = top + index * 24 * GUI;
+	else
 	{
-	case 0:
-		ctl.request_start("");
-		break ;
-	case 1:
-		ctl.request_settings();
-		break ;
-	case 2:
-		ctl.request_credits();
-		break ;
-	case 3:
-		ctl.request_exit();
-		break ;
-	default:
-		break ;
+		*y = top + 72 * GUI + 12 * GUI;
+		*w = HALF_W;
+		*x = index == OPTIONS ? left : left + BUTTON_W - HALF_W;
 	}
+}
+
+bool MainMenuScene::button_enabled(int index)
+{
+	/* Joining a server is not available from the menu yet. */
+	return (index != MULTIPLAYER);
+}
+
+const char *MainMenuScene::label(int index)
+{
+	static const char *labels[BUTTON_COUNT] = {"Singleplayer", "Multiplayer",
+		"Credits", "Options...", "Quit Game"};
+	return (index >= 0 && index < BUTTON_COUNT ? labels[index] : "");
+}
+
+void MainMenuScene::activate(int index, MenuController &ctl)
+{
+	if (index == SINGLEPLAYER)
+		ctl.request_start("");
+	else if (index == CREDITS)
+		ctl.request_credits();
+	else if (index == OPTIONS)
+		ctl.request_settings();
+	else if (index == QUIT)
+		ctl.request_exit();
 }
 
 void MainMenuScene::update(const MenuCanvas::MenuInput &in, MenuController &ctl)
 {
-	int	by;
-
-	if (in.key_up)
+	input_ = in;
+	if (in.key_up || in.key_down)
 	{
-		--selected_;
+		const int step = in.key_up ? BUTTON_COUNT - 1 : 1;
 		if (selected_ < 0)
-			selected_ = 3;
-	}
-	if (in.key_down)
-	{
-		++selected_;
-		if (selected_ > 3)
 			selected_ = 0;
+		else
+			selected_ = (selected_ + step) % BUTTON_COUNT;
+		if (!button_enabled(selected_))
+			selected_ = (selected_ + step) % BUTTON_COUNT;
 	}
-	for (int i = 0; i < 4; ++i)
+	for (int index = 0; index < BUTTON_COUNT; ++index)
 	{
-		by = Layout::BTN_Y0 + i * Layout::BTN_STRIDE;
-		if (ctl.canvas().is_hovered(Layout::BTN_X, by, Layout::BTN_W,
-				Layout::BTN_H, in))
-			selected_ = i;
-		if (ctl.canvas().was_clicked(Layout::BTN_X, by, Layout::BTN_W,
-				Layout::BTN_H, in))
-			MainMenuScene::handle_button_action(i, ctl);
+		int x = 0;
+		int y = 0;
+		int w = 0;
+		button_rect(index, &x, &y, &w);
+		if (ctl.canvas().is_hovered(x, y, w, MenuWidgets::BUTTON_H, in)
+			&& (in.mouse_x != -1))
+			selected_ = -1;
+		if (button_enabled(index)
+			&& MenuWidgets::button_clicked(ctl.canvas(), in, x, y, w))
+		{
+			activate(index, ctl);
+			return ;
+		}
 	}
-	if (in.key_enter)
-		MainMenuScene::handle_button_action(selected_, ctl);
+	if (in.key_enter && selected_ >= 0)
+		activate(selected_, ctl);
 }
 
 void MainMenuScene::render(MenuCanvas &c) const
 {
-	const char *nav_hint = "USE ARROWS OR MOUSE TO NAVIGATE  ENTER TO SELECT";
-
-	c.clear(MenuCanvas::Colors::BG);
-	c.draw_text_centered(MenuCanvas::W / 2, 80, "FT_VOX", 6,
-		MenuCanvas::Colors::TITLE);
-	for (int i = 0; i < 4; ++i)
+	MenuWidgets::background(c);
+	MenuWidgets::title(c, MenuCanvas::W / 2, 30 * MenuWidgets::GUI,
+		"FT_MINECRAFT", 3, 0xFFFFFFU);
+	for (int index = 0; index < BUTTON_COUNT; ++index)
 	{
-		int by = Layout::BTN_Y0 + i * Layout::BTN_STRIDE;
-		bool sel = (i == selected_);
-		uint32_t bg = sel ? MenuCanvas::Colors::BTN_A : MenuCanvas::Colors::BTN_N;
-		uint32_t bd = sel ? MenuCanvas::Colors::ACCENT : MenuCanvas::Colors::TEXT_DIM;
-		c.fill_rect(Layout::BTN_X, by, Layout::BTN_W, Layout::BTN_H, bg);
-		c.draw_border(Layout::BTN_X, by, Layout::BTN_W, Layout::BTN_H, bd);
-		c.draw_text_centered(Layout::BTN_X + Layout::BTN_W / 2, by
-			+ (Layout::BTN_H - 20) / 2, BTN_LABELS[i], 3,
-			MenuCanvas::Colors::TEXT);
+		int x = 0;
+		int y = 0;
+		int w = 0;
+		button_rect(index, &x, &y, &w);
+		MenuWidgets::button(c, input_, x, y, w, label(index),
+			button_enabled(index), index == selected_);
 	}
-	c.draw_text_centered(MenuCanvas::W / 2, MenuCanvas::H - 24, nav_hint, 1,
-		MenuCanvas::Colors::TEXT_DIM);
+	MenuWidgets::text(c, 2 * MenuWidgets::GUI,
+		MenuCanvas::H - 12 * MenuWidgets::GUI, "ft_minecraft 2.2", 0xFFFFFFU);
 }

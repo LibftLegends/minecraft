@@ -246,6 +246,11 @@ class MinecraftItemCatalog
 		MinecraftBlockItemRule *rule_out) const noexcept;
 	int32_t resolve_placed_block_item(int32_t item_id,
 		uint32_t *block_id_out) const noexcept;
+	/* The block an item looks like: the block it places, else the block
+	 * that drops it (a flower item looks like its flower). Fails for items
+	 * no block gives, such as tools. */
+	int32_t resolve_display_block(int32_t item_id,
+		uint32_t *block_id_out) const noexcept;
 	int32_t validate_builtin_coverage(uint32_t *rule_count_out) const noexcept;
 	int32_t validate_runtime_coverage(uint32_t *rule_count_out) const noexcept;
 	int32_t validate_content_coverage(uint32_t *rule_count_out) const noexcept;

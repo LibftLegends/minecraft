@@ -5,6 +5,16 @@
 #include "../../src/meshes/MeshStats.hpp"
 #include "../../src/player/PlayerRoster.hpp"
 #include "../../src/render/VoxelRenderer.hpp"
+#include "../../src/inventory/InventoryLayout.hpp"
+#include "../../src/hud/HudCanvas.hpp"
+#include "../../src/menu/MenuController.hpp"
+#include "../../src/menu/MainMenuScene.hpp"
+#include "../../src/menu/InGameSettingsScene.hpp"
+#include "../../src/menu/OptionsPanel.hpp"
+#include "../../src/settings/Settings.hpp"
+#include "../../src/coordinates/WorldCoordinates.hpp"
+#include <cstdlib>
+#include <map>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -263,11 +273,273 @@ namespace
 	}
 }
 
+namespace
+{
+	static int hud_fail(const char *message)
+	{
+		std::fprintf(stderr, "interface: %s\n", message);
+		return (1);
+	}
+
+	/* Minecraft's placement rules for picked-up items and its mouse rules
+	 * on the inventory screen. Item 900 stacks to 1, like a tool; item 800
+	 * to 16, like an egg; everything else to 64. */
+	static int check_hotbar_layout()
+	{
+		typedef InventoryLayout::Area Area;
+		InventoryLayout layout;
+		std::map<int32_t, int32_t> counts;
+
+		layout.set_max_stack([](int32_t item_id) -> int32_t
+			{ return (item_id == 900 ? 1 : item_id == 800 ? 16 : 64); });
+		counts[100] = 5;
+		counts[200] = 70;
+		layout.sync(counts);
+		if (layout.slot(0).item_id != 100 || layout.slot(0).count != 5
+			|| layout.slot(1).item_id != 200 || layout.slot(1).count != 64
+			|| layout.slot(2).item_id != 200 || layout.slot(2).count != 6)
+			return (hud_fail("pickups do not fill stacks of 64 from the left"));
+		counts[900] = 2;
+		layout.sync(counts);
+		if (layout.slot(3).item_id != 900 || layout.slot(4).item_id != 900
+			|| layout.slot(3).count != 1)
+			return (hud_fail("tools stack"));
+		/* Using up an item frees its slot; the others stay where they are. */
+		counts.erase(100);
+		counts[300] = 1;
+		layout.sync(counts);
+		if (layout.slot(0).item_id != 300 || layout.slot(1).item_id != 200)
+			return (hud_fail("a used-up item's slot is not reused in place"));
+		/* Full hotbar: the next item goes to the top row of the inventory. */
+		for (int32_t item = 1; item <= 5; ++item)
+			counts[1000 + item] = item;
+		layout.sync(counts);
+		if (layout.slot(InventoryLayout::HOTBAR_SIZE).empty()
+			|| layout.totals() != counts)
+			return (hud_fail("items beyond the hotbar do not go to the inventory"));
+
+		/* Clicks. */
+		layout.clear();
+		counts.clear();
+		counts[200] = 40;
+		counts[800] = 10;
+		layout.sync(counts);
+		layout.right_click(Area::SLOT, 0);
+		if (layout.cursor().count != 20 || layout.slot(0).count != 20)
+			return (hud_fail("right click does not pick up half"));
+		layout.right_click(Area::SLOT, 20);
+		if (layout.slot(20).count != 1 || layout.cursor().count != 19)
+			return (hud_fail("right click does not put down one"));
+		layout.left_click(Area::SLOT, 0);
+		if (!layout.cursor().empty() || layout.slot(0).count != 39)
+			return (hud_fail("left click does not merge into a stack"));
+		layout.left_click(Area::SLOT, 1);
+		layout.left_click(Area::SLOT, 0);
+		if (layout.slot(0).item_id != 800 || layout.cursor().item_id != 200)
+			return (hud_fail("left click does not swap different items"));
+		layout.left_click(Area::SLOT, 1);
+		if (layout.totals() != counts)
+			return (hud_fail("clicks lost or made items"));
+		layout.shift_click(Area::SLOT, 0);
+		if (!layout.slot(0).empty() || layout.slot(InventoryLayout::HOTBAR_SIZE)
+				.item_id != 800)
+			return (hud_fail("shift click does not move the hotbar to the rows"));
+		layout.swap_with_hotbar(Area::SLOT, InventoryLayout::HOTBAR_SIZE, 4);
+		if (layout.slot(4).item_id != 800)
+			return (hud_fail("a number key does not swap with the hotbar"));
+		/* The 2 by 2 grid: put items in, close, everything comes back. */
+		layout.left_click(Area::SLOT, 1);
+		layout.right_click(Area::GRID, 0);
+		layout.right_click(Area::GRID, 1);
+		if (layout.grid(0).count != 1 || layout.grid(1).count != 1)
+			return (hud_fail("items cannot be put in the crafting grid"));
+		layout.consume_grid();
+		counts[200] -= 2;
+		if (!layout.grid(0).empty() || layout.totals() != counts)
+			return (hud_fail("crafting does not take one of each ingredient"));
+		layout.right_click(Area::GRID, 3);
+		(void)layout.return_grid_and_cursor();
+		if (!layout.cursor().empty() || !layout.grid(3).empty()
+			|| layout.totals() != counts)
+			return (hud_fail("closing the screen does not return the grid"));
+		layout.select(4);
+		layout.scroll(1);
+		if (layout.selected() != 5)
+			return (hud_fail("scrolling does not move the selection"));
+		layout.select(0);
+		layout.scroll(-1);
+		if (layout.selected() != 8)
+			return (hud_fail("scrolling left of the first slot does not wrap"));
+		layout.select(42);
+		if (layout.selected() != 8)
+			return (hud_fail("an invalid slot number changed the selection"));
+		return (0);
+	}
+
+	static uint32_t pixel(const HudCanvas &canvas, int x, int y)
+	{
+		return (canvas.pixels()[static_cast<std::size_t>(y) * HudCanvas::WIDTH
+			+ static_cast<std::size_t>(x)]);
+	}
+
+	/* The HUD picture: hearts, slots, icons and counts land where
+	 * Minecraft puts them. FT_VOX_HUD_PREVIEW=path writes it as a PPM. */
+	static int check_hud_canvas()
+	{
+		HudCanvas canvas;
+		HudState state = {};
+
+		state.visible = true;
+		state.selected = 2;
+		state.health = 15;
+		state.max_health = 20;
+		state.slots[0] = {1, VOXEL_GENERATOR_STONE_BLOCK, 64};
+		state.slots[1] = {2, VOXEL_GENERATOR_RED_FLOWER_BLOCK, 3};
+		state.slots[2] = {3, 0U, 1};
+		if (!canvas.update(state) || canvas.update(state))
+			return (hud_fail("the HUD redraws when nothing changed"));
+		/* Heart 0 is full, heart 7 half, heart 9 empty: the left half of
+		 * heart 7 is red, its right half and heart 9 are grey. */
+		const uint32_t full = pixel(canvas, 2, 3);
+		const uint32_t half_left = pixel(canvas, 7 * 8 + 1, 3);
+		const uint32_t half_right = pixel(canvas, 7 * 8 + 5, 3);
+		const uint32_t empty = pixel(canvas, 9 * 8 + 2, 3);
+		if (((full >> 16U) & 0xFFU) < 0xC0U || half_left != full
+			|| half_right == full || empty == full)
+			return (hud_fail("hearts do not show 15 of 20 points"));
+		/* The selected slot's frame is bright; others are not. */
+		if ((pixel(canvas, 2 * 20, HudCanvas::HOTBAR_TOP + 10) & 0xFFFFFFU) < 0xE0E0E0U
+			|| (pixel(canvas, 5 * 20 + 1, HudCanvas::HOTBAR_TOP + 10) & 0xFFFFFFU) >= 0xE0E0E0U)
+			return (hud_fail("the selected slot is not framed"));
+		/* An item icon covers the middle of its slot; an empty slot shows
+		 * the translucent background. */
+		if ((pixel(canvas, 1 + 10, HudCanvas::HOTBAR_TOP + 9) >> 24U) != 0xFFU
+			|| (pixel(canvas, 1 + 6 * 20 + 10, HudCanvas::HOTBAR_TOP + 10) >> 24U) == 0xFFU)
+			return (hud_fail("item icons are not drawn in their slots"));
+		/* "64" in white in the stone slot's bottom right corner. */
+		bool white = false;
+		for (int y = HudCanvas::HOTBAR_TOP + 14; y < HudCanvas::HOTBAR_TOP + 21; ++y)
+			for (int x = 12; x < 21; ++x)
+				white = white || pixel(canvas, x, y) == 0xFFFFFFFFU;
+		if (!white)
+			return (hud_fail("the stack count is not drawn"));
+		const char *preview = std::getenv("FT_VOX_HUD_PREVIEW");
+		if (preview != nullptr && preview[0] != '\0')
+		{
+			FILE *file = std::fopen(preview, "wb");
+			if (file != nullptr)
+			{
+				std::fprintf(file, "P6\n%d %d\n255\n", HudCanvas::WIDTH * 4,
+					HudCanvas::HEIGHT * 4);
+				for (int y = 0; y < HudCanvas::HEIGHT * 4; ++y)
+					for (int x = 0; x < HudCanvas::WIDTH * 4; ++x)
+					{
+						const uint32_t argb = pixel(canvas, x / 4, y / 4);
+						const uint32_t alpha = argb >> 24U;
+						/* Over a sky blue background. */
+						const unsigned char rgb[3] = {
+							static_cast<unsigned char>((((argb >> 16U) & 0xFFU) * alpha + 120U * (255U - alpha)) / 255U),
+							static_cast<unsigned char>((((argb >> 8U) & 0xFFU) * alpha + 170U * (255U - alpha)) / 255U),
+							static_cast<unsigned char>(((argb & 0xFFU) * alpha + 240U * (255U - alpha)) / 255U)};
+						std::fwrite(rgb, 1, 3, file);
+					}
+				std::fclose(file);
+			}
+		}
+		return (0);
+	}
+}
+
+namespace
+{
+	static MenuCanvas::MenuInput menu_click(int x, int y)
+	{
+		MenuCanvas::MenuInput in = {};
+		in.mouse_x = x + 4;
+		in.mouse_y = y + 4;
+		in.mouse_clicked = true;
+		in.mouse_down = true;
+		return (in);
+	}
+
+	/* The title screen, Options and the Game Menu work like Minecraft's. */
+	static int check_menus()
+	{
+		MenuController controller;
+		Settings &settings = Settings::instance();
+		int x = 0;
+		int y = 0;
+		int w = 0;
+
+		controller.show_main_menu();
+		MainMenuScene::button_rect(MainMenuScene::OPTIONS, &x, &y, &w);
+		controller.update(menu_click(x, y));
+		if (controller.phase() != MenuController::Phase::SETTINGS)
+			return (hud_fail("Options... does not open the options"));
+		const bool fps = settings.fps_overlay();
+		OptionsPanel::control_rect(OptionsPanel::FPS_OVERLAY, &x, &y, &w);
+		controller.update(menu_click(x, y));
+		controller.update(MenuCanvas::MenuInput());
+		if (settings.fps_overlay() == fps)
+			return (hud_fail("the FPS overlay button does not toggle"));
+		settings.set_fps_overlay(fps);
+		const bool speeds = settings.minecraft_speeds();
+		OptionsPanel::control_rect(OptionsPanel::MOVEMENT, &x, &y, &w);
+		controller.update(menu_click(x, y));
+		controller.update(MenuCanvas::MenuInput());
+		if (settings.minecraft_speeds() == speeds)
+			return (hud_fail("the movement button does not toggle"));
+		settings.set_minecraft_speeds(speeds);
+		/* The slider changes the distance only when let go. */
+		const int distance = settings.render_distance();
+		OptionsPanel::control_rect(OptionsPanel::RENDER_DISTANCE, &x, &y, &w);
+		MenuCanvas::MenuInput drag = menu_click(x, y);
+		drag.mouse_x = x;
+		controller.update(drag);
+		if (settings.render_distance() != distance)
+			return (hud_fail("the render distance changes while dragging"));
+		MenuCanvas::MenuInput release = {};
+		release.mouse_x = x;
+		release.mouse_y = y + 4;
+		controller.update(release);
+		if (settings.render_distance() != WorldCoordinates::MIN_RENDER_DISTANCE)
+			return (hud_fail("letting go of the slider does not apply it"));
+		settings.set_render_distance(distance);
+		OptionsPanel::control_rect(OptionsPanel::DONE, &x, &y, &w);
+		controller.update(menu_click(x, y));
+		if (controller.phase() != MenuController::Phase::MAIN_MENU)
+			return (hud_fail("Done does not return to the title screen"));
+		/* The Game Menu. */
+		controller.show_in_game_settings();
+		InGameSettingsScene::button_rect(InGameSettingsScene::OPTIONS, &x, &y, &w);
+		controller.update(menu_click(x, y));
+		MenuCanvas::MenuInput escape = {};
+		escape.key_escape = true;
+		controller.update(escape);
+		if (controller.dismissed_in_game())
+			return (hud_fail("Esc in the game's options leaves the game menu"));
+		controller.update(escape);
+		if (!controller.dismissed_in_game())
+			return (hud_fail("Esc in the game menu does not resume"));
+		controller.clear_flags();
+		controller.show_in_game_settings();
+		InGameSettingsScene::button_rect(InGameSettingsScene::SAVE_AND_QUIT,
+			&x, &y, &w);
+		controller.update(menu_click(x, y));
+		if (!controller.wants_main_menu())
+			return (hud_fail("Save and Quit to Title does not leave the world"));
+		return (0);
+	}
+}
+
 int InterfaceValidator::validate() const
 {
+	if (check_hotbar_layout() != 0 || check_hud_canvas() != 0
+		|| check_menus() != 0)
+		return (1);
 	if (check_mesh_stats() != 0 || check_overlay() != 0 || check_roster() != 0
 		|| check_player_list_overlay() != 0)
 		return (1);
-	std::printf("interface: ok triangle and cube counts, statistics overlay, player list\n");
+	std::printf("interface: ok triangle and cube counts, statistics overlay, player list, hotbar, hearts, menus\n");
 	return (0);
 }

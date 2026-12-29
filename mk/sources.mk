@@ -43,6 +43,7 @@ SRC = \
     src/movement/SprintTracker.cpp \
     src/player/PlayerRoster.cpp \
     src/player/BowDraw.cpp \
+    src/player/PlayerVitals.cpp \
     src/player/LavaBurn.cpp \
     src/physics/PlayerGeometry.cpp \
     src/physics/PlayerGround.cpp \
@@ -53,6 +54,9 @@ SRC = \
     src/cards/RegenerationCardSessionPersistence.cpp \
     src/cards/RegenerationWorldRules.cpp \
     src/inventory/ItemNames.cpp \
+    src/inventory/InventoryLayout.cpp \
+    src/crafting/CraftingGrid.cpp \
+    src/hud/HudCanvas.cpp \
     src/inventory/InventoryScreenModel.cpp \
     src/inventory/VillagerTrades.cpp \
     src/inventory/MinecraftItemCatalog.cpp \
@@ -245,6 +249,8 @@ SRC = \
     src/menu/MenuScene.cpp \
     src/menu/MenuController.cpp \
     src/menu/MainMenuScene.cpp \
+    src/menu/MenuWidgets.cpp \
+    src/menu/OptionsPanel.cpp \
     src/menu/SettingsScene.cpp \
     src/menu/CreditsScene.cpp \
     src/menu/LoadingScene.cpp \

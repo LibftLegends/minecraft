@@ -4,6 +4,7 @@
 #include "../../Libft/Modules/Game/game_item.hpp"
 #include "../inventory/MinecraftLootCatalog.hpp"
 #include "../coordinates/WorldCoordinates.hpp"
+#include "EntityHitBox.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,27 +20,11 @@ namespace
 	static const double PROJECTILE_GRAVITY_PER_TICK = 0.02;
 
 	/* The box an arrow can hit: feet position plus these sizes. */
-	struct HitBox
-	{
-		double half_width;
-		double height;
-	};
+	typedef EntityHitBox HitBox;
 
 	static HitBox hit_box_for(uint32_t type) noexcept
 	{
-		if (type == static_cast<uint32_t>(EntityState::Kind::SPIDER))
-			return {0.55, 0.9};
-		if (type == static_cast<uint32_t>(EntityState::Kind::CREEPER))
-			return {0.35, 1.7};
-		if (type == static_cast<uint32_t>(EntityState::Kind::SKELETON))
-			return {0.35, 1.9};
-		if (type == static_cast<uint32_t>(EntityState::Kind::CHICKEN))
-			return {0.3, 0.7};
-		if (type == static_cast<uint32_t>(EntityState::Kind::PIG)
-			|| type == static_cast<uint32_t>(EntityState::Kind::SHEEP)
-			|| type == static_cast<uint32_t>(EntityState::Kind::COW))
-			return {0.5, 1.4};
-		return {0.4, 1.8};
+		return (EntityHitBox::for_type(type));
 	}
 
 	static bool projectile_coordinate_is_representable(double coordinate) noexcept

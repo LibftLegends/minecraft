@@ -23,6 +23,8 @@ namespace
 	static const int32_t CREEPER_BLAST_DAMAGE = 14;
 	static const double SPAWN_INTERVAL_SECONDS = 2.5;
 
+	/* Chase speeds in blocks per second, against the player's 4.3 walking
+	 * and 5.6 sprinting: a walker is caught by a spider, outruns the rest. */
 	struct MobKind
 	{
 		double half_width;
@@ -37,12 +39,12 @@ namespace
 	static MobKind mob_kind(uint32_t type) noexcept
 	{
 		if (type == static_cast<uint32_t>(EntityState::Kind::CREEPER))
-			return {0.3, 1.7, 1.8, 16.0, 0.0, CREEPER_BLAST_DAMAGE, 20};
+			return {0.3, 1.7, 3.2, 16.0, 0.0, CREEPER_BLAST_DAMAGE, 20};
 		if (type == static_cast<uint32_t>(EntityState::Kind::SPIDER))
-			return {0.45, 0.9, 2.6, 16.0, 1.6, 2, 16};
+			return {0.45, 0.9, 4.6, 16.0, 1.6, 2, 16};
 		if (type == static_cast<uint32_t>(EntityState::Kind::SKELETON))
-			return {0.3, 1.9, 1.5, 20.0, 8.0, 2, 20};
-		return {0.3, 1.8, 1.6, 18.0, 1.6, 3, 20};
+			return {0.3, 1.9, 3.2, 20.0, 8.0, 2, 20};
+		return {0.3, 1.8, 3.5, 18.0, 1.6, 3, 20};
 	}
 
 	static uint64_t to_millis(double seconds) noexcept

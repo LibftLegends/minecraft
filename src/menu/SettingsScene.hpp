@@ -3,26 +3,12 @@
 
 # include "../../src/menu/MenuController.hpp"
 # include "../../src/menu/MenuScene.hpp"
-# include "../../src/settings/Settings.hpp"
+# include "../../src/menu/OptionsPanel.hpp"
 
+/* Options opened from the title screen. */
 class SettingsScene : public MenuScene
 {
   public:
-	struct					Layout
-	{
-		static const int	TOG_X;
-		static const int	TOG_Y;
-		static const int	SLIDER_X;
-		static const int	SLIDER_Y;
-		static const int	SLIDER_W;
-		static const int	Q_X;
-		static const int	Q_Y;
-		static const int	A_X;
-		static const int	A_Y;
-		static const int	BACK_X;
-		static const int	BACK_Y;
-	};
-
 	SettingsScene();
 	SettingsScene(const SettingsScene &other);
 	~SettingsScene() override;
@@ -32,9 +18,7 @@ class SettingsScene : public MenuScene
 	void render(MenuCanvas &c) const override;
 
   private:
-	void render_fps_toggle(MenuCanvas &c, const Settings &s) const;
-	void render_render_distance(MenuCanvas &c, const Settings &s) const;
-	void render_keyboard(MenuCanvas &c, const Settings &s) const;
+	OptionsPanel panel_;
 };
 
 #endif

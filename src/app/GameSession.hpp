@@ -4,6 +4,11 @@
 #include "../ft_vox.hpp"
 #include "../../src/camera/Camera.hpp"
 #include "../../src/movement/SprintTracker.hpp"
+#include "../../src/inventory/InventoryLayout.hpp"
+#include "../../src/crafting/CraftingGrid.hpp"
+#include <map>
+#include "../../src/hud/HudState.hpp"
+#include "../../src/player/PlayerVitals.hpp"
 #include "../../src/audio/AudioSystem.hpp"
 #include "../../src/audio/GameAudio.hpp"
 #include "../../src/world/FluidSimulation.hpp"
@@ -850,6 +855,8 @@ class GameSession
 		int32_t y;
 		int32_t z;
 		uint32_t block;
+		/* What the block replaces: air, water or lava. */
+		uint32_t previous_block;
 		uint64_t voxel_revision;
 		game_inventory_snapshot before;
 		game_inventory_snapshot after;
@@ -1016,6 +1023,25 @@ class GameSession
     bool pending_secondary_press_ = false;
     bool boost_enabled_;
     SprintTracker sprint_tracker_;
+    /* Minecraft's 36 inventory positions; the first 9 are the hotbar. */
+    InventoryLayout hotbar_;
+    uint64_t hotbar_inventory_revision_ = UINT64_MAX;
+    int32_t hotbar_held_item_ = -1;
+    bool hotbar_max_stack_set_ = false;
+    int64_t main_hand_attempt_ = -1;
+    /* Minecraft's grid shapes over the recipe catalogue. */
+    CraftingGrid crafting_grid_;
+    /* The inventory screen shows a crafting table's 3 by 3 grid. */
+    bool crafting_table_open_ = false;
+    bool open_inventory_requested_ = false;
+    bool debug_open_done_ = false;
+    double debug_open_delay_ = 0.0;
+    bool debug_drops_done_ = false;
+    /* Falls, breath and healing (Minecraft rules, no hunger). */
+    PlayerVitals vitals_;
+    /* At 0 hit points the death screen shows until the player respawns. */
+    bool dead_ = false;
+    double dead_seconds_ = 0.0;
     AudioSystem audio_;
     GameAudio game_audio_;
     PlayerRoster player_roster_;
@@ -1077,6 +1103,22 @@ class GameSession
 		const RenderDistanceStrategy &strategy, bool primary_pressed,
 		bool secondary_pressed, bool checkpoint_pending);
 	void update_camera_movement(double delta_seconds);
+	/* Number keys pick a hotbar slot; the layout follows the inventory and
+	 * the selected slot decides which block right-click places. */
+	void update_hotbar();
+	/* Fall and drowning damage, healing, death and respawning. */
+	void update_vitals(double delta_seconds);
+	void respawn_player();
+	HudState build_hud_state() const;
+	std::map<int32_t, int32_t> owned_item_totals() const;
+	void sync_inventory_layout();
+	void update_main_hand();
+	int32_t equip_item(int32_t item_id, uint32_t equipment_slot);
+	int32_t unequip_item(uint32_t equipment_slot);
+	/* Minecraft's inventory screen: the grid's result, rearranging, and
+	 * crafting from the grid. */
+	int32_t craft_from_grid(InventoryLayout &layout, bool all);
+	int32_t try_open_crafting_table() noexcept;
 	int32_t advance_nearby_crop_growth() noexcept;
 	void tick_fps_counter(double delta_seconds,
 		const RenderDistanceStrategy &strategy);

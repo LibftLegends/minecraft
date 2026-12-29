@@ -1,5 +1,6 @@
 #include "../../src/settings/Settings.hpp"
 #include "../../src/coordinates/WorldCoordinates.hpp"
+#include "../../src/camera/Camera.hpp"
 
 Settings::Settings(const Settings &other)
 {
@@ -35,8 +36,24 @@ Settings &Settings::instance()
 }
 
 Settings::Settings() : fps_overlay_(true), render_distance_(WorldCoordinates::REQUIRED_VISIBLE_DISTANCE),
-	layout_(FT_DUMB_KEYBOARD_LAYOUT_QWERTY)
+	layout_(FT_DUMB_KEYBOARD_LAYOUT_QWERTY), minecraft_speeds_(false)
 {
+	Camera::set_speed_mode(Camera::SpeedMode::SUBJECT);
+}
+
+bool Settings::minecraft_speeds() const
+{
+	return (minecraft_speeds_);
+}
+
+void Settings::set_minecraft_speeds(bool v)
+{
+	if (minecraft_speeds_ == v)
+		return ;
+	minecraft_speeds_ = v;
+	Camera::set_speed_mode(v ? Camera::SpeedMode::MINECRAFT
+		: Camera::SpeedMode::SUBJECT);
+	notify();
 }
 
 void Settings::set_fps_overlay(bool v)

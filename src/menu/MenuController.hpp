@@ -33,6 +33,7 @@ class MenuController
 	~MenuController();
 	MenuController &operator=(const MenuController &other);
 
+	Phase phase() const { return (phase_); }
 	void show_main_menu();
 	void show_settings();
 	void show_credits();

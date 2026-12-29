@@ -64,7 +64,14 @@ class PlayerMovement
 	/* Swimming: horizontal speed is half the walking speed, a swimmer sinks
 	 * slowly, climbs with jump, and dives or surfaces along the view. */
 	static constexpr double SWIM_SPEED_SCALE = 0.5;
-	static constexpr double SWIM_VERTICAL_SPEED = 1.2;
+	static constexpr double SWIM_VERTICAL_SPEED = 2.0;
+	/* Upward speed of a swimmer pushing against a bank, as Minecraft's
+	 * 0.3 blocks per tick: enough to clear a one-block ledge. */
+	static constexpr double SWIM_CLIMB_SPEED = 6.0;
+	/* The feet are in water or at most 1 block above it: the climb push
+	 * lasts until the feet are level with a one-block bank, and the speed
+	 * left carries them over it (never over a two-block wall). */
+	static bool near_water_surface(const Camera &camera, const World &world);
 	static constexpr double SWIM_SINK_SPEED = 0.4;
 	/* The eye is inside a water block: fully submerged, so the view steers. */
 	static bool head_in_water(const Camera &camera, const World &world);

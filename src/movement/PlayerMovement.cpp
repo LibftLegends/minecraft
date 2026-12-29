@@ -132,6 +132,24 @@ bool PlayerMovement::player_in_water(const Camera &camera, const World &world)
 		&& voxel_block_is_water_fluid(blk) == FT_TRUE);
 }
 
+bool PlayerMovement::near_water_surface(const Camera &camera,
+	const World &world)
+{
+	const double feet = camera.y - PlayerGeometry::PLAYER_EYE_HEIGHT;
+	const int32_t ex = static_cast<int32_t>(std::floor(camera.x));
+	const int32_t ez = static_cast<int32_t>(std::floor(camera.z));
+	uint32_t blk;
+
+	for (double probe = feet; probe >= feet - 1.0; probe -= 0.25)
+	{
+		blk = 0U;
+		if (world.block_id_at(ex, static_cast<int32_t>(std::floor(probe)), ez,
+				&blk) && voxel_block_is_water_fluid(blk) == FT_TRUE)
+			return (true);
+	}
+	return (false);
+}
+
 void PlayerMovement::current_push(uint32_t cell_block, const uint32_t neighbours[4],
 	double *push_x, double *push_z)
 {
@@ -241,11 +259,12 @@ double PlayerMovement::effective_speed(const Camera &camera,
 {
 	double	speed;
 
-	speed = camera.speed * speed_scale;
+	/* The settings' speed mode decides; camera.speed is only reported. */
+	speed = Camera::walk_speed() * speed_scale;
 	if (camera.flying == true || input.speed_boost == true)
-		speed = speed * Camera::FLY_MULTIPLIER;
+		speed = speed * Camera::fly_multiplier();
 	else if (input.sprint == true)
-		speed = speed * Camera::SPRINT_MULTIPLIER;
+		speed = speed * Camera::sprint_multiplier();
 	return (speed);
 }
 
@@ -345,16 +364,34 @@ void PlayerMovement::update_player_horizontal_motion(Camera *camera,
 	}
 	can_step = in_water && !input.speed_boost;
 	stepped = false;
+	camera->against_wall = false;
 	if (can_step == true)
 		stepped = move_axis_with_water_step(camera, world, 0, delta.x);
 	else if (!player_movement_crosses_revision_barrier(*camera, world,
-			0, delta.x))
-		PlayerCollision::move_player_axis(camera, world, 0, delta.x);
+			0, delta.x)
+		&& PlayerCollision::move_player_axis(camera, world, 0, delta.x))
+		camera->against_wall = true;
 	if (can_step == true && stepped == false)
-		move_axis_with_water_step(camera, world, 2, delta.z);
+		stepped = move_axis_with_water_step(camera, world, 2, delta.z);
 	else if (!player_movement_crosses_revision_barrier(*camera, world,
-			2, delta.z))
-		PlayerCollision::move_player_axis(camera, world, 2, delta.z);
+			2, delta.z)
+		&& PlayerCollision::move_player_axis(camera, world, 2, delta.z))
+		camera->against_wall = true;
+	/* A swimmer whose step-up failed is still pressing on the bank. */
+	if (can_step == true && stepped == false
+		&& (std::fabs(delta.x) > 0.0 || std::fabs(delta.z) > 0.0))
+	{
+		CameraSnapshot	probe = snapshot_camera(*camera);
+		const double	nudge_x = delta.x > 0.0 ? 0.05 : -0.05;
+		const double	nudge_z = delta.z > 0.0 ? 0.05 : -0.05;
+
+		if ((std::fabs(delta.x) > 0.0
+				&& PlayerCollision::move_player_axis(camera, world, 0, nudge_x))
+			|| (std::fabs(delta.z) > 0.0
+				&& PlayerCollision::move_player_axis(camera, world, 2, nudge_z)))
+			camera->against_wall = true;
+		restore_camera(camera, probe);
+	}
 }
 
 bool PlayerMovement::head_in_water(const Camera &camera, const World &world)
@@ -485,6 +522,15 @@ void PlayerMovement::update_player_vertical_motion(Camera *camera,
 	{
 		camera->vertical_velocity = input.jump_held ? 4.0
 			: (input.move_backward ? -4.0 : 0.0);
+		camera->on_ground = false;
+	}
+	else if (camera->against_wall == true
+		&& (input.move_forward == true || input.jump_held == true)
+		&& (in_water == true || near_water_surface(*camera, world)))
+	{
+		/* Climbing out of the water: Minecraft lifts a swimmer who pushes
+		 * against a bank until the body clears the ledge. */
+		camera->vertical_velocity = SWIM_CLIMB_SPEED;
 		camera->on_ground = false;
 	}
 	else if (in_water == true)

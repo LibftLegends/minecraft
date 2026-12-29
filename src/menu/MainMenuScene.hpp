@@ -4,16 +4,20 @@
 # include "../../src/menu/MenuController.hpp"
 # include "../../src/menu/MenuScene.hpp"
 
+/* Minecraft's title screen: Singleplayer, Multiplayer, a third full-width
+ * button (Credits here), then Options... and Quit Game side by side. Arrow
+ * keys and Enter work as well as the mouse. */
 class MainMenuScene : public MenuScene
 {
   public:
-	struct					Layout
+	enum Button
 	{
-		static const int	BTN_W;
-		static const int	BTN_H;
-		static const int	BTN_X;
-		static const int	BTN_Y0;
-		static const int	BTN_STRIDE;
+		SINGLEPLAYER,
+		MULTIPLAYER,
+		CREDITS,
+		OPTIONS,
+		QUIT,
+		BUTTON_COUNT
 	};
 
 	MainMenuScene();
@@ -24,11 +28,16 @@ class MainMenuScene : public MenuScene
 	void update(const MenuCanvas::MenuInput &in, MenuController &ctl) override;
 	void render(MenuCanvas &c) const override;
 
-  private:
-	static const char		*BTN_LABELS[4];
-	int						selected_;
+	/* Where each button is, in canvas pixels. */
+	static void button_rect(int index, int *x, int *y, int *w);
+	static bool button_enabled(int index);
 
-	static void handle_button_action(int index, MenuController &ctl);
+  private:
+	int						selected_;
+	MenuCanvas::MenuInput	input_;
+
+	static const char *label(int index);
+	static void activate(int index, MenuController &ctl);
 };
 
 #endif

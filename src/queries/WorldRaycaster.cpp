@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include "../../Libft/Modules/Voxel/voxel_api.hpp"
 
 namespace
 {
@@ -167,7 +168,7 @@ int32_t WorldRaycaster::raycast_edit_target(const World &world, double origin_x,
 	double origin_y, double origin_z, double direction_x, double direction_y,
 	double direction_z, double max_distance, int32_t *hit_x, int32_t *hit_y,
 	int32_t *hit_z, int32_t *place_x, int32_t *place_y, int32_t *place_z,
-	uint32_t *hit_id)
+	uint32_t *hit_id, bool stop_at_fluid_sources)
 {
     if (hit_x == nullptr || hit_y == nullptr || hit_z == nullptr || place_x == nullptr
         || place_y == nullptr || place_z == nullptr || hit_id == nullptr
@@ -204,7 +205,14 @@ int32_t WorldRaycaster::raycast_edit_target(const World &world, double origin_x,
     {
         if (!(tx == prev_x && ty == prev_y && tz == prev_z)
             && lookup.block_at(tx, ty, tz, block_id)
-            && block_id != GAME_VOXEL_AIR_BLOCK)
+            && block_id != GAME_VOXEL_AIR_BLOCK
+            /* As in Minecraft, the ray goes through water and lava: a block
+             * placed there replaces the fluid. Only an empty bucket stops at
+             * a source block. */
+            && ((voxel_block_is_water_fluid(block_id) != FT_TRUE
+                    && voxel_block_is_lava_fluid(block_id) != FT_TRUE)
+                || (stop_at_fluid_sources
+                    && voxel_block_is_fluid_source(block_id) == FT_TRUE)))
         {
             *hit_x = tx;
             *hit_y = ty;

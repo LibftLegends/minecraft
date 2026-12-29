@@ -1521,6 +1521,31 @@ int ItemCatalogValidator::validate() const
 	 * runtime item rule and its definition. Run it after checks that require
 	 * the production catalogue to remain unchanged. */
 	if (error_code == FT_ERR_SUCCESS)
+	{
+		/* Minecraft: bedrock is the one solid block nobody can break. */
+		validation_stage = "only-bedrock-unbreakable";
+		for (uint32_t block_id = 1U; block_id < VOXEL_BUILTIN_BLOCK_COUNT
+			&& error_code == FT_ERR_SUCCESS; ++block_id)
+		{
+			MinecraftBlockItemRule block_rule = {};
+			if (voxel_block_is_known(block_id) != FT_TRUE
+				|| voxel_block_is_liquid(block_id) == FT_TRUE)
+				continue ;
+			const bool bedrock = block_id == VOXEL_GENERATOR_BEDROCK_BLOCK_ID;
+			const bool rule_found = catalog.resolve_block_item_rule(block_id,
+				&block_rule) == FT_ERR_SUCCESS;
+			const bool unbreakable = voxel_block_is_breakable(block_id) != FT_TRUE
+				|| (rule_found
+					&& block_rule.policy == MINECRAFT_BLOCK_ACQUISITION_ADMIN_ONLY);
+			if (unbreakable != bedrock)
+			{
+				std::fprintf(stderr, "item-catalog: block %u is %s\n", block_id,
+					unbreakable ? "unbreakable" : "breakable bedrock");
+				error_code = FT_ERR_INVALID_STATE;
+			}
+		}
+	}
+	if (error_code == FT_ERR_SUCCESS)
 		error_code = item_catalog_validate_runtime_registration(catalog);
 	if (error_code != FT_ERR_SUCCESS)
 	{

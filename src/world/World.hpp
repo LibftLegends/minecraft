@@ -282,7 +282,7 @@ class World
 		double direction_z, double max_distance, int32_t *hit_block_x,
 		int32_t *hit_block_y, int32_t *hit_block_z, int32_t *place_block_x,
 		int32_t *place_block_y, int32_t *place_block_z,
-		uint32_t *hit_block_id) const;
+		uint32_t *hit_block_id, bool stop_at_fluid_sources = false) const;
 	const WorldChunk *find_chunk(int32_t chunk_x, int32_t chunk_z) const;
 	WorldChunk *find_chunk_mutable(int32_t chunk_x, int32_t chunk_z);
 	void register_chunk_index(const WorldChunk &chunk);

@@ -36,6 +36,14 @@ class GpuOverlayRenderer
 	void draw_menu();
 	void draw_tint(float r, float g, float b, float a);
 	void clear_screen();
+	/* HUD pictures: 0xAARRGGBB pixels with real transparency, drawn as a
+	 * rectangle whose top-left corner is (x, y) in window pixels. Each
+	 * layer (HUD_LAYERS of them: the hotbar, the death screen) keeps its
+	 * own texture. */
+	static constexpr int HUD_LAYERS = 2;
+	void upload_hud(const uint32_t *argb, int w, int h, int layer = 0);
+	void draw_hud(int x, int y, int width, int height, int viewport_w,
+		int viewport_h, int layer = 0);
 
 	GLint uniform_overlay_color() const;
 	GLint uniform_overlay_sampler() const;
@@ -50,6 +58,14 @@ class GpuOverlayRenderer
 	ft_gpu_shader _overlay_tex_shader;
 	ft_gpu_shader _tint_shader;
 	ft_gpu_shader _item_marker_shader;
+	ft_gpu_shader _hud_shader;
+	GLuint _hud_tex[HUD_LAYERS] = {0, 0};
+	int _hud_w[HUD_LAYERS] = {0, 0};
+	int _hud_h[HUD_LAYERS] = {0, 0};
+	std::vector<uint8_t> _hud_rgba;
+	GLint _u_hud_tl = -1;
+	GLint _u_hud_br = -1;
+	GLint _u_hud_sampler = -1;
 
 	GLuint _overlay_tex;
 	int _overlay_w;

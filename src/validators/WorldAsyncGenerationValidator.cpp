@@ -398,6 +398,11 @@ namespace
 		error_code = chunk.chunk.initialize();
 		if (error_code != FT_ERR_SUCCESS)
 			return (error_code);
+		/* Libft aborts on reads of an uninitialised light field, and an
+		 * initialised WorldChunk is always read with its light. */
+		error_code = chunk.light.initialize();
+		if (error_code != FT_ERR_SUCCESS)
+			return (error_code);
 		chunk.chunk_x = chunk_x;
 		chunk.chunk_z = chunk_z;
 		chunk.world_x = chunk_x * GAME_VOXEL_CHUNK_WIDTH;

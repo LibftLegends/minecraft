@@ -3,30 +3,52 @@
 
 # include "../../src/inventory/InventoryScreenModel.hpp"
 # include "../../src/menu/MenuScene.hpp"
+# include <chrono>
 # include <string>
+# include <vector>
 
-/* The inventory and crafting screen: what is worn, what is carried, and the
- * recipes that can be made by hand or at a workbench in reach. The scene only
- * shows a copy of the game state (set_model) and records what the player asks
- * for (take_request); the game carries it out and sends a fresh copy. */
+/*
+ * Minecraft's inventory screen (2 by 2 crafting grid, armour, 27 + 9 slots)
+ * and crafting table screen (3 by 3 grid, 27 + 9 slots), with Minecraft's
+ * mouse controls:
+ *   left click   pick up / put down / merge / swap a stack
+ *   right click  pick up half / put down one
+ *   shift click  move a stack between the hotbar and the rows, or out of
+ *                the grid; on the result, craft as many as possible
+ *   drag         spread the held stack evenly (left) or one each (right)
+ *   double click gather that item onto the cursor
+ *   1 to 9       swap the slot under the mouse with that hotbar slot
+ *   E or Esc     close (the grid and the cursor go back to the inventory)
+ * The scene works on a copy of the game's layout and sends every change to
+ * the game (take_request), which answers with a fresh model.
+ */
 class InventoryScene : public MenuScene
 {
   public:
+	/* Minecraft's GUI is 176 by 166 pixels, drawn 3 times larger. */
 	struct					Layout
 	{
+		static const int	SCALE;
+		static const int	GUI_W;
+		static const int	GUI_H;
 		static const int	X;
 		static const int	Y;
-		static const int	W;
-		static const int	H;
-		static const int	ROW_H;
-		static const int	WORN_X;
-		static const int	PACK_X;
-		static const int	RECIPE_X;
-		static const int	LIST_Y;
-		static const int	PACK_W;
-		static const int	RECIPE_W;
-		static const int	PACK_ROWS;
-		static const int	RECIPE_ROWS;
+	};
+
+	/* What is under the mouse. */
+	struct Target
+	{
+		enum Kind
+		{
+			NONE,
+			SLOT,
+			GRID,
+			RESULT,
+			ARMOR,
+			OUTSIDE
+		};
+		Kind kind;
+		int index;
 	};
 
 	InventoryScene();
@@ -44,33 +66,35 @@ class InventoryScene : public MenuScene
 	bool wants_close() const;
 	void clear_close();
 	const InventoryScreenModel &model() const;
-	/* Recipes in the order they are listed: the craftable ones first. */
-	const std::vector<size_t> &recipe_order() const;
+
+	/* Screen position (canvas pixels, top-left of the 16 by 16 item area)
+	 * of a target; false when it is not on this screen. */
+	bool target_position(const Target &target, int *x_out, int *y_out) const;
+	Target target_at(int x, int y) const;
 
   private:
 	InventoryScreenModel model_;
-	std::vector<size_t> recipe_order_;
-	int pack_page_;
-	int recipe_page_;
-	uint32_t selected_recipe_id_;
-	uint32_t selected_recipe_station_;
 	bool request_ready_;
 	bool close_;
 	InventoryScreenRequest request_;
 	std::string message_;
+	int mouse_x_;
+	int mouse_y_;
+	/* Dragging a held stack over several slots. */
+	bool dragging_;
+	bool drag_right_;
+	std::vector<Target> drag_targets_;
+	/* Double clicks. */
+	Target last_click_;
+	std::chrono::steady_clock::time_point last_click_time_;
 
-	void rebuild_order();
-	int pack_page_count() const;
-	int recipe_page_count() const;
-	const InventoryScreenRecipe *selected_recipe() const;
 	void queue(const InventoryScreenRequest &request);
-	void update_worn(const MenuCanvas::MenuInput &in, MenuController &ctl);
-	void update_pack(const MenuCanvas::MenuInput &in, MenuController &ctl);
-	void update_recipes(const MenuCanvas::MenuInput &in, MenuController &ctl);
-	void render_worn(MenuCanvas &c) const;
-	void render_pack(MenuCanvas &c) const;
-	void render_recipes(MenuCanvas &c) const;
-	void render_detail(MenuCanvas &c) const;
+	void queue_layout();
+	void finish_drag();
+	void render_slot(MenuCanvas &c, int x, int y) const;
+	void render_item(MenuCanvas &c, int x, int y, const ItemStack &stack) const;
+	void render_tooltip(MenuCanvas &c) const;
+	void render_panel(MenuCanvas &c) const;
 };
 
 #endif

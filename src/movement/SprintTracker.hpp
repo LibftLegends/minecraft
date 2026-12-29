@@ -22,6 +22,10 @@ class SprintTracker
 	 * `forward_held` is true while it stays down. Returns whether the player
 	 * sprints this frame. */
 	bool update(bool forward_pressed, bool forward_held, double delta_seconds);
+	/* The sprint key (Control) starts a sprint while forward is held; like
+	 * the double tap, it lasts until forward is released. */
+	bool update(bool forward_pressed, bool forward_held, bool sprint_key_held,
+		double delta_seconds);
 	bool sprinting() const;
 
   private:

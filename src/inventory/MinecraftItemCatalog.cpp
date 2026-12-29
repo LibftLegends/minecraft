@@ -1848,3 +1848,25 @@ const game_data_catalog &MinecraftItemCatalog::definitions() const noexcept
 {
 	return (this->definitions_);
 }
+
+int32_t MinecraftItemCatalog::resolve_display_block(int32_t item_id,
+	uint32_t *block_id_out) const noexcept
+{
+	if (block_id_out == nullptr || item_id <= 0)
+		return (FT_ERR_INVALID_ARGUMENT);
+	if (this->resolve_placed_block_item(item_id, block_id_out) == FT_ERR_SUCCESS
+		&& *block_id_out != 0U)
+		return (FT_ERR_SUCCESS);
+	for (uint32_t block_id = 1U; block_id < 256U; ++block_id)
+	{
+		MinecraftBlockItemRule rule = {};
+
+		if (this->resolve_block_item_rule(block_id, &rule) == FT_ERR_SUCCESS
+			&& rule.item_id == item_id)
+		{
+			*block_id_out = block_id;
+			return (FT_ERR_SUCCESS);
+		}
+	}
+	return (FT_ERR_NOT_FOUND);
+}

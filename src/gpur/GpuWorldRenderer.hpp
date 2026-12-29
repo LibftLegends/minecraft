@@ -26,6 +26,9 @@
 class GpuWorldRenderer
 {
   public:
+	/* Debugging aid: writes the finished frame (HUD included) to
+	 * FT_VOX_CAPTURE_PATH; called once the frame is complete. */
+	void capture_debug_frame();
 	GpuWorldRenderer();
 	GpuWorldRenderer(const GpuWorldRenderer &other);
 	~GpuWorldRenderer();
@@ -157,7 +160,6 @@ class GpuWorldRenderer
 	void update_crosshair_geometry();
 	void draw_sky(const Camera &camera);
 	void prepare_water_pass(const Camera &camera, float far_z);
-	void capture_debug_frame();
 	void render_shadow_map(const Camera &camera);
 	void draw_ssao(const Camera &camera, float far_z);
 	void draw_crosshair() const;

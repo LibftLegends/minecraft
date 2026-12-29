@@ -17,6 +17,13 @@ class MenuCanvas
 		bool					key_enter;
 		bool					key_escape;
 		bool					key_inventory;
+		/* For Minecraft's inventory controls. */
+		bool					mouse_right_clicked;
+		bool					mouse_down;
+		bool					mouse_right_down;
+		bool					shift_down;
+		/* 1 to 9 for a digit key pressed this frame, else 0. */
+		int						number_key;
 	};
 
 	struct						Colors
@@ -49,6 +56,9 @@ class MenuCanvas
 	void draw_border(int x, int y, int w, int h, uint32_t color,
 		int thickness = 1);
 	void draw_text(int x, int y, const char *text, int scale, uint32_t color);
+	/* Text at `pixel_height` instead of the font's loaded size. */
+	void draw_text_sized(int x, int y, const char *text, float pixel_height,
+		uint32_t color);
 	void draw_text_centered(int cx, int y, const char *text, int scale,
 		uint32_t color);
 
